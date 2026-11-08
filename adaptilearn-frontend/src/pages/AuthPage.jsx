@@ -88,7 +88,7 @@ export default function AuthPage() {
         <div style={{ width: '56px', height: '56px', borderRadius: '16px', backgroundColor: PINK, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '28px' }}>
           📖
         </div>
-        <h1 style={{ margin: '24px 0 8px 0', fontSize: '32px', color: '#111111', textAlign: 'left' }}>AdaptiLearn AI</h1>
+        <h1 style={{ margin: '24px 0 8px 0', fontSize: '32px', color: '#111111', textAlign: 'left' }}>AdaptiLearn</h1>
         <p style={{ margin: 0, fontSize: '16px', color: '#444444', lineHeight: 1.5, maxWidth: '360px', textAlign: 'left' }}>
           Upload your syllabus, see which topics you have mastered, and practice the ones that need review.
         </p>
