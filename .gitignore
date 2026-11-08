@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Spring Boot backend build output and local database
+backend/target/
+backend/data/*.mv.db
+backend/data/*.trace.db
+backend/.vscode/
