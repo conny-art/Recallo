@@ -74,6 +74,7 @@ export default function AuthPage() {
     try {
       if (isRegister) await register(fullName, email, password);
       else await login(email, password);
+      // On success the session is saved and App swaps to the dashboard.
     } catch (err) {
       setError(err.message);
       setLoading(false);
@@ -82,6 +83,7 @@ export default function AuthPage() {
  
   return (
     <div style={{ display: 'flex', minHeight: '100vh', width: '100%', fontFamily: 'sans-serif', backgroundColor: '#ffffff', flexWrap: 'wrap' }}>
+      {/* Brand panel */}
       <div style={{ flex: '1 1 320px', backgroundColor: '#e5e5e5', borderRight: '1px solid #cccccc', display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '48px' }}>
         <div style={{ width: '56px', height: '56px', borderRadius: '16px', backgroundColor: PINK, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '28px' }}>
           📖
@@ -92,7 +94,6 @@ export default function AuthPage() {
         </p>
       </div>
  
-      {/* Form panel */}
       <div style={{ flex: '1 1 400px', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '32px' }}>
         <form onSubmit={handleSubmit} noValidate style={{ width: '100%', maxWidth: '400px' }}>
           <h2 style={{ margin: '0 0 4px 0', fontSize: '24px', color: '#111111', textAlign: 'left' }}>
