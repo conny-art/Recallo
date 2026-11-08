@@ -1,6 +1,7 @@
 package com.csit321.g3.defenders.adaptilearn.api;
 
 import com.csit321.g3.defenders.adaptilearn.model.BaseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;  
 import org.springframework.beans.BeanUtils;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +20,7 @@ import java.util.List;
 
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
+@CrossOrigin(origins = "http://localhost:5173")
 public abstract class CrudController<T extends BaseEntity> {
 
     private final JpaRepository<T, Long> repository;
