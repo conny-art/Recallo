@@ -1,0 +1,6 @@
+#FileLock
+#Thu Nov 19 12:54:03 SGT 2026
+hostName=L24WS32.LabHCI.net
+id=1a1f22783873b72623e9ec35c258cbc03a971264425
+method=file
+server=192.168.56.1\:56128
