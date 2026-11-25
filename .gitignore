@@ -28,3 +28,4 @@ backend/target/
 backend/data/*.mv.db
 backend/data/*.trace.db
 backend/.vscode/
+$env:SUPABASE_DB_PASSWORD="RecalloDefende"
