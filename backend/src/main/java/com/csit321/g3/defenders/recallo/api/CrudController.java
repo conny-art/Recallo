@@ -16,7 +16,7 @@ import com.csit321.g3.defenders.recallo.model.BaseEntity;
 
 import org.springframework.web.server.ResponseStatusException;
 
-import javax.validation.Valid;
+import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
 

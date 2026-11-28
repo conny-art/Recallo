@@ -4,7 +4,7 @@ Spring Boot REST API for Increment 1: CRUD operations for the entities in the su
 
 ## Requirements
 
-- Java 8 or later
+- Java 25
 - Maven 3.6 or later
 
 ## Run
@@ -15,7 +15,11 @@ From this directory:
 mvn spring-boot:run
 ```
 
-The API listens on `http://localhost:8080`. H2 stores data in `./data/adaptilearn`; the H2 console is at `http://localhost:8080/h2-console` (JDBC URL: `jdbc:h2:file:./data/adaptilearn`, user `sa`, blank password).
+The API listens on `http://localhost:8080` and uses the configured Supabase PostgreSQL database.
+
+## Local environment
+
+Set `SUPABASE_DB_PASSWORD` in the repository-root `.env` file before connecting to the configured database. The frontend reads `VITE_API_URL` from the same file and defaults to `http://localhost:8080`. Keep `.env` uncommitted and use a newly rotated database password.
 
 ## CRUD routes
 
