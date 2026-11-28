@@ -20,7 +20,7 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import com.csit321.g3.defenders.recallo.model.Student;
 import com.csit321.g3.defenders.recallo.repository.StudentRepository;
 
-import javax.validation.Valid;
+import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
  
