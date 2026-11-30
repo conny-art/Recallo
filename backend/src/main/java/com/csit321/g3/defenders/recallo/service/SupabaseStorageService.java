@@ -118,6 +118,40 @@ public class SupabaseStorageService {
         }
     }
 
+    public byte[] downloadFile(String objectPath) {
+        ensureConfigured();
+        try {
+            byte[] content = restClient.get()
+                    .uri(storageUrl() + "/object/" + bucket + "/" + objectPath)
+                    .headers(this::addStorageHeaders)
+                    .retrieve()
+                    .body(byte[].class);
+            if (content == null || content.length == 0) {
+                throw new ResponseStatusException(BAD_GATEWAY, "Supabase Storage returned an empty file");
+            }
+            return content;
+        } catch (RestClientResponseException exception) {
+            throw storageFailure("download", exception);
+        } catch (ResourceAccessException exception) {
+            throw new ResponseStatusException(BAD_GATEWAY, "Could not reach Supabase Storage", exception);
+        }
+    }
+
+    public void deleteFile(String objectPath) {
+        ensureConfigured();
+        try {
+            restClient.delete()
+                    .uri(storageUrl() + "/object/" + bucket + "/" + objectPath)
+                    .headers(this::addStorageHeaders)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientResponseException exception) {
+            throw storageFailure("deletion", exception);
+        } catch (ResourceAccessException exception) {
+            throw new ResponseStatusException(BAD_GATEWAY, "Could not reach Supabase Storage", exception);
+        }
+    }
+
     private void ensureBucket() {
         if (bucketEnsured) {
             return;

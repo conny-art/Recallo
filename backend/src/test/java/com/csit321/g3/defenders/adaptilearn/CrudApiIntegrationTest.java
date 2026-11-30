@@ -19,6 +19,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -146,6 +147,69 @@ class CrudApiIntegrationTest {
     }
 
     @Test
+    void deletingASubjectRequiresItsOwnerAndRemovesItsLearningRecords() throws Exception {
+        JsonNode student = create("/api/students",
+                "{\"name\":\"Delete Owner\",\"email\":\"delete-owner@example.com\",\"password\":\"secret123\"}");
+        JsonNode otherStudent = create("/api/students",
+                "{\"name\":\"Other Delete User\",\"email\":\"other-delete@example.com\",\"password\":\"secret123\"}");
+        JsonNode subject = create("/api/subjects",
+                "{\"studentId\":" + student.get("id").asLong()
+                        + ",\"subjectName\":\"Temporary subject\"}");
+        JsonNode topic = create("/api/topics",
+                "{\"subjectId\":" + subject.get("id").asLong()
+                        + ",\"topicName\":\"Temporary topic\",\"topicOrder\":1}");
+        JsonNode material = create("/api/materials",
+                "{\"topicId\":" + topic.get("id").asLong()
+                        + ",\"title\":\"Notes\",\"filePath\":\"uploads/notes.pdf\"}");
+        JsonNode assessment = create("/api/assessments",
+                "{\"topicId\":" + topic.get("id").asLong()
+                        + ",\"title\":\"Quiz\"}");
+        JsonNode question = create("/api/questions",
+                "{\"assessmentId\":" + assessment.get("id").asLong()
+                        + ",\"questionText\":\"Question?\",\"optionA\":\"A\",\"optionB\":\"B\","
+                        + "\"optionC\":\"C\",\"optionD\":\"D\",\"correctAnswer\":\"A\"}");
+        JsonNode result = create("/api/results",
+                "{\"studentId\":" + student.get("id").asLong()
+                        + ",\"assessmentId\":" + assessment.get("id").asLong()
+                        + ",\"score\":1,\"totalItems\":1}");
+        JsonNode answer = create("/api/answers",
+                "{\"resultId\":" + result.get("id").asLong()
+                        + ",\"questionId\":" + question.get("id").asLong()
+                        + ",\"selectedAnswer\":\"A\",\"isCorrect\":true}");
+        JsonNode progress = create("/api/progress",
+                "{\"topicId\":" + topic.get("id").asLong()
+                        + ",\"studentId\":" + student.get("id").asLong()
+                        + ",\"status\":\"in_progress\",\"masteryScore\":0.5}");
+
+        mockMvc.perform(delete("/api/subjects/" + subject.get("id").asLong())
+                        .param("studentId", String.valueOf(otherStudent.get("id").asLong())))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/subjects/" + subject.get("id").asLong()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(delete("/api/subjects/" + subject.get("id").asLong())
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/subjects/" + subject.get("id").asLong()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/topics/" + topic.get("id").asLong()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/materials/" + material.get("id").asLong()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/assessments/" + assessment.get("id").asLong()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/questions/" + question.get("id").asLong()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/results/" + result.get("id").asLong()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/answers/" + answer.get("id").asLong()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/progress/" + progress.get("id").asLong()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void learningMaterialsUploadListAndOpenUnderTheirOwningTopic() throws Exception {
         JsonNode student = create("/api/students",
                 "{\"name\":\"Material Owner\",\"email\":\"materials@example.com\",\"password\":\"secret123\"}");
@@ -203,6 +267,57 @@ class CrudApiIntegrationTest {
                         .param("studentId", String.valueOf(student.get("id").asLong()))
                         .param("topicId", String.valueOf(otherTopic.get("id").asLong())))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void syllabusTextIsExtractedAndReviewedTopicsCanBeSavedToTheSubject() throws Exception {
+        JsonNode student = create("/api/students",
+                "{\"name\":\"Syllabus Owner\",\"email\":\"syllabus@example.com\",\"password\":\"secret123\"}");
+        JsonNode subject = create("/api/subjects",
+                "{\"studentId\":" + student.get("id").asLong()
+                        + ",\"subjectName\":\"Biology\",\"description\":\"Biology basics\"}");
+        byte[] syllabusText = "COURSE SCHEDULE\nWeek 1: Cell structure\nWeek 2: Membrane transport\n"
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+        mockMvc.perform(multipart("/api/subjects/" + subject.get("id").asLong() + "/syllabus/analyze")
+                        .file(new MockMultipartFile(
+                                "file",
+                                "biology-syllabus.txt",
+                                "text/plain",
+                                syllabusText))
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.textExtracted").value(true))
+                .andExpect(jsonPath("$.suggestedTopics.length()").value(2))
+                .andExpect(jsonPath("$.suggestedTopics[0]").value("Cell structure"))
+                .andExpect(jsonPath("$.suggestedTopics[1]").value("Membrane transport"));
+
+        mockMvc.perform(post("/api/subjects/" + subject.get("id").asLong() + "/syllabus/topics")
+                        .param("studentId", String.valueOf(student.get("id").asLong()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"topics\":[\"Cell structure\",\"Membrane transport\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].topicOrder").value(1))
+                .andExpect(jsonPath("$[1].topicName").value("Membrane transport"));
+
+        mockMvc.perform(get("/api/topics/by-subject/" + subject.get("id").asLong()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+
+        String objectPath = student.get("id").asLong() + "/" + subject.get("id").asLong() + "/biology.txt";
+        when(storageService.uploadSyllabus(eq(student.get("id").asLong()), eq(subject.get("id").asLong()), any()))
+                .thenReturn(new SupabaseStorageService.StoredFile(objectPath, "biology-syllabus.txt"));
+        mockMvc.perform(multipart("/api/subjects/" + subject.get("id").asLong() + "/syllabus")
+                        .file(new MockMultipartFile("file", "biology-syllabus.txt", "text/plain", syllabusText))
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isOk());
+        when(storageService.downloadFile(objectPath)).thenReturn(syllabusText);
+        mockMvc.perform(get("/api/subjects/" + subject.get("id").asLong() + "/syllabus/analyze")
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.suggestedTopics.length()").value(2))
+                .andExpect(jsonPath("$.suggestedTopics[0]").value("Cell structure"));
     }
 
     private JsonNode create(String path, String json) throws Exception {

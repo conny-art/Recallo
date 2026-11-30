@@ -4,11 +4,13 @@ import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.beans.BeanUtils;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -60,12 +62,18 @@ public abstract class CrudController<T extends BaseEntity> {
         return repository.save(existing);
     }
 
+    @Transactional
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        if (!repository.existsById(id)) {
-            throw new ResponseStatusException(NOT_FOUND, "Record not found");
-        }
-        repository.deleteById(id);
+    public ResponseEntity<Void> delete(
+            @PathVariable Long id,
+            @RequestParam(required = false) Long studentId) {
+        T entity = repository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Record not found"));
+        deleteEntity(entity, studentId);
         return ResponseEntity.noContent().build();
+    }
+
+    protected void deleteEntity(T entity, Long studentId) {
+        repository.delete(entity);
     }
 }
