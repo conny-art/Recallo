@@ -1,12 +1,13 @@
 package com.csit321.g3.defenders.recallo.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
-import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
@@ -26,6 +27,8 @@ import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 
 @Service
 public class SupabaseStorageService {
+    private static final Logger log = LoggerFactory.getLogger(SupabaseStorageService.class);
+
     private static final long MAX_FILE_SIZE = 20L * 1024 * 1024;
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of(".pdf", ".doc", ".docx", ".txt");
     private static final int SIGNED_URL_SECONDS = 3600;
@@ -169,14 +172,32 @@ public class SupabaseStorageService {
                         .retrieve()
                         .toBodilessEntity();
                 bucketEnsured = true;
-            } catch (HttpClientErrorException.Conflict alreadyExists) {
-                bucketEnsured = true;
             } catch (RestClientResponseException exception) {
-                throw storageFailure("bucket setup", exception);
+                if (isAlreadyExists(exception)) {
+                    bucketEnsured = true;
+                } else {
+                    throw storageFailure("bucket setup", exception);
+                }
             } catch (ResourceAccessException exception) {
                 throw new ResponseStatusException(BAD_GATEWAY, "Could not reach Supabase Storage", exception);
             }
         }
+    }
+
+    // Supabase Storage can report "already exists" as HTTP 400 with statusCode 409
+    // in the JSON body, not only as a real HTTP 409.
+    private static boolean isAlreadyExists(RestClientResponseException exception) {
+        if (exception.getStatusCode().value() == 409) {
+            return true;
+        }
+        String body = exception.getResponseBodyAsString();
+        if (body == null) {
+            return false;
+        }
+        String lower = body.toLowerCase(Locale.ROOT);
+        return lower.contains("\"statuscode\":\"409\"")
+                || lower.contains("duplicate")
+                || lower.contains("already exists");
     }
 
     private void ensureConfigured() {
@@ -223,6 +244,9 @@ public class SupabaseStorageService {
     private static ResponseStatusException storageFailure(
             String operation,
             RestClientResponseException exception) {
+        // Log Supabase's own reply so the real reason shows up in the backend console.
+        log.warn("Supabase Storage {} failed: HTTP {} - {}",
+                operation, exception.getStatusCode().value(), exception.getResponseBodyAsString());
         return new ResponseStatusException(
                 BAD_GATEWAY,
                 "Supabase Storage " + operation + " failed with HTTP " + exception.getStatusCode().value(),
