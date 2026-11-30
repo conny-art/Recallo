@@ -3,7 +3,13 @@ import { useAuth } from '../AuthContext';
 import './AuthPage.css';
 //login and register page for the app
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+\.[^\s@]+$/;
+
+const TEXT = {
+  login: { title: 'Welcome back', subtitle: 'Enter your details to continue.', submit: 'Log in' },
+  register: { title: 'Create your account', subtitle: 'Register to start tracking your subjects.', submit: 'Create account' },
+  forgot: { title: 'Forgot password?', subtitle: 'Enter the email address associated with your account.', submit: 'Continue' },
+};
 
 function Field({ label, type = 'text', value, onChange, autoComplete, placeholder }) {
   return (
@@ -25,6 +31,7 @@ export default function AuthPage() {
   const { login, register } = useAuth();
   const [mode, setMode] = useState('login'); // 'login' | 'register' | 'forgot'
   const [resetSubmitted, setResetSubmitted] = useState(false);
+  const [remember, setRemember] = useState(true);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -34,6 +41,7 @@ export default function AuthPage() {
 
   const isRegister = mode === 'register';
   const isForgotPassword = mode === 'forgot';
+  const text = TEXT[mode];
 
   const switchMode = () => {
     setMode(isRegister ? 'login' : 'register');
@@ -80,7 +88,7 @@ export default function AuthPage() {
     setLoading(true);
     try {
       if (isRegister) await register(fullName, email, password);
-      else await login(email, password);
+      else await login(email, password, remember);
       // On success the session is saved and App swaps to the dashboard.
     } catch (err) {
       setError(err.message);
@@ -120,26 +128,17 @@ export default function AuthPage() {
               <p className="auth-subtitle">
                 If an account exists for {email.trim()}, password reset instructions will be sent.
               </p>
-              <div className="auth-notice" role="status">
+              <output className="auth-notice">
                 Frontend preview only: no email has been sent yet.
-              </div>
+              </output>
               <button className="auth-submit" type="button" onClick={returnToLogin}>
                 Back to log in
               </button>
             </>
           ) : (
             <>
-              <h2 className="auth-title">
-                {isForgotPassword ? 'Forgot password?' : isRegister ? 'Create your account' : 'Log in'}
-              </h2>
-              <p className="auth-subtitle">
-                {isForgotPassword
-                  ? 'Enter the email address associated with your account.'
-                  : isRegister
-                    ? 'Register to start tracking your subjects.'
-                    : 'Welcome back. Enter your details to continue.'}
-              </p>
-
+              <h2 className="auth-title">{text.title}</h2>
+              <p className="auth-subtitle">{text.subtitle}</p>
               {isRegister && (
                 <Field label="Full name" value={fullName} onChange={setFullName} autoComplete="name" placeholder="Juan Dela Cruz" />
               )}
@@ -156,15 +155,25 @@ export default function AuthPage() {
                   />
                   {isRegister && (
                     <Field label="Confirm password" type="password" value={confirm} onChange={setConfirm} autoComplete="new-password"
-                    placeholder={isRegister ? 'At least 8 characters' : 'Your password'} />
+                      placeholder="Repeat your password" 
+                    />
                   )}
                   {!isRegister && (
-                    <p className="auth-forgot-row">
-                      <button className="auth-link" type="button" onClick={showForgotPassword}>
-                        Forgot password?
-                      </button>
-                    </p>
+                    <div className="auth-options-row">
+                      <label className="auth-check">
+                        <input
+                          type="checkbox"
+                          checked={remember}
+                          onChange={(e) => setRemember(e.target.checked)}
+                        />
+                        <span>Remember me</span>
+                      </label>
+                        <button className="auth-link" type="button" onClick={showForgotPassword}>
+                          Forgot password?
+                        </button>
+                    </div>
                   )}
+                  
                 </>
               )}
 
@@ -175,7 +184,7 @@ export default function AuthPage() {
               )}
 
               <button className="auth-submit" type="submit" disabled={loading}>
-                {loading ? 'Please wait...' : isForgotPassword ? 'Continue' : isRegister ? 'Create account' : 'Log in'}
+                {loading ? 'Please wait...' : text.submit}
               </button>
 
               {isForgotPassword ? (

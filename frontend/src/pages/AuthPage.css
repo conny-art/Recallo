@@ -134,9 +134,27 @@
   outline: none;
 }
 
-.auth-forgot-row {
-  margin: -4px 0 16px;
-  text-align: right;
+.auth-options-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: -4px 0 20px;
+}
+
+.auth-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.auth-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
 }
 
 /* Text-style buttons (Forgot password?, Log in, Create an account) */
@@ -198,6 +216,7 @@
   font-size: 13px;
   color: var(--muted);
   text-align: center;
+}
 
 .auth-input:focus {
   border-color: var(--accent);
