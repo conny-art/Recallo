@@ -1,0 +1,193 @@
+/* Login / register page.
+   Colors are named by their job, not their look, so a redesign only changes the values here. */
+.auth {
+  --accent: #e8b4b8;        /* buttons, brand mark (will become the purple in step 2-3) */
+  --accent-ink: #111111;    /* text on top of --accent */
+  --panel: #6458f1;         /* left brand panel */
+  --panel-ink: #ffffff;     /* text on the brand panel */
+  --panel-muted: rgba(255, 255, 255, 0.7); /* muted text on the brand panel */
+  --canvas: #ffffff;        /* behind the form */
+  --ink: #111111;           /* headings, labels */
+  --muted: #666666;         /* subtitles, helper text */
+  --line: #cccccc;          /* borders */
+  --field: #f6f6f6;         /* input background */
+  --danger-bg: #fde3e3;
+  --danger-ink: #8a1f1f;
+  --notice-bg: #fff4df;
+  --notice-ink: #664d03;
+
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  min-height: 100vh;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: 'Plus Jakarta Sans', system-ui, 'Segoe UI', Roboto, sans-serif;
+  text-align: left;
+}
+
+/* ---------- Left: brand panel ---------- */
+.auth-brand {
+  flex: 1 1 320px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 32px;
+  padding: 40px 48px;
+  background: var(--panel);
+  color: var(--panel-ink);
+}
+
+.auth-logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.auth-logo-mark {
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--panel);
+  font-weight: 700;
+}
+
+.auth-brand-title {
+  max-width: 400px;
+  margin: 0 0 12px;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--panel-ink);
+}
+
+.auth-brand-text {
+  max-width: 420px;
+  margin: 0 0 24px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--panel-muted);
+}
+
+/* ---------- Right: form ---------- */
+.auth-main {
+  flex: 1 1 400px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+}
+
+.auth-form {
+  width: 100%;
+  max-width: 400px;
+}
+
+.auth-title {
+  margin: 0 0 4px;
+  font-size: 24px;
+  color: var(--ink);
+}
+
+.auth-subtitle {
+  margin: 0 0 24px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.auth-field {
+  display: block;
+  margin-bottom: 16px;
+}
+
+.auth-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #222222;
+}
+
+.auth-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--field);
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  outline: none;
+}
+
+.auth-forgot-row {
+  margin: -4px 0 16px;
+  text-align: right;
+}
+
+/* Text-style buttons (Forgot password?, Log in, Create an account) */
+.auth-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.auth-link-strong {
+  font-weight: 700;
+}
+
+.auth-error,
+.auth-notice {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+
+.auth-error {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+
+.auth-notice {
+  margin-bottom: 20px;
+  background: var(--notice-bg);
+  color: var(--notice-ink);
+}
+
+.auth-submit {
+  width: 100%;
+  padding: 12px;
+  border: none;
+  border-radius: 20px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.auth-submit:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.auth-switch {
+  margin-top: 20px;
+  font-size: 13px;
+  color: #555555;
+  text-align: center;
+}

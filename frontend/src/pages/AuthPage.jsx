@@ -1,42 +1,29 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useAuth } from '../AuthContext';
- 
-const PINK = '#e8b4b8';
+import './AuthPage.css';
+//login and register page for the app
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
- 
-const inputStyle = {
-  width: '100%',
-  boxSizing: 'border-box',
-  padding: '12px 14px',
-  borderRadius: '14px',
-  border: '1px solid #cccccc',
-  backgroundColor: '#f6f6f6',
-  fontSize: '14px',
-  color: '#111111',
-  outline: 'none',
-};
- 
+
 function Field({ label, type = 'text', value, onChange, autoComplete, placeholder }) {
   return (
-    <label style={{ display: 'block', marginBottom: '16px' }}>
-      <span style={{ display: 'block', marginBottom: '6px', fontSize: '13px', fontWeight: 'bold', color: '#222222' }}>
-        {label}
-      </span>
+    <label className="auth-field">
+      <span className="auth-label">{label}</span>
       <input
+        className="auth-input"
         type={type}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         autoComplete={autoComplete}
         placeholder={placeholder}
-        style={inputStyle}
       />
     </label>
   );
 }
- 
+
 export default function AuthPage() {
   const { login, register } = useAuth();
-  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  const [mode, setMode] = useState('login'); // 'login' | 'register' | 'forgot'
   const [resetSubmitted, setResetSubmitted] = useState(false);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -77,7 +64,7 @@ export default function AuthPage() {
     if (isRegister && password !== confirm) return 'The passwords do not match.';
     return '';
   };
- 
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     const problem = validate();
@@ -100,47 +87,52 @@ export default function AuthPage() {
       setLoading(false);
     }
   };
- 
+
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', width: '100%', fontFamily: 'sans-serif', backgroundColor: '#ffffff', flexWrap: 'wrap' }}>
+    <div className="auth">
       {/* Brand panel */}
-      <div style={{ flex: '1 1 320px', backgroundColor: '#e5e5e5', borderRight: '1px solid #cccccc', display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '48px' }}>
-        <div style={{ width: '56px', height: '56px', borderRadius: '16px', backgroundColor: PINK, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '28px' }}>
-          📖
+      <div className="auth-brand">
+        <div className="auth-logo">
+          <span className="auth-logo-mark" aria-hidden="true">
+            R
+          </span>
+          <span>Recallo</span>
         </div>
-        <h1 style={{ margin: '24px 0 8px 0', fontSize: '32px', color: '#111111', textAlign: 'left' }}>AdaptiLearn</h1>
-        <p style={{ margin: 0, fontSize: '16px', color: '#444444', lineHeight: 1.5, maxWidth: '360px', textAlign: 'left' }}>
-          Upload your syllabus, see which topics you have mastered, and practice the ones that need review.
+      
+      <div>
+        <h1 className="auth-brand-title">
+          {isRegister ? 'Start college already knowing what\'s ahead' : 'Your whole semester, organized by topic'}
+        </h1>
+        <p className="auth-brand-text">
+          Upload a syllabus, add materials as they come, and quiz yourself on the topics you need to know. Reclaim your time and focus on what matters.
         </p>
       </div>
- 
-      <div style={{ flex: '1 1 400px', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '32px' }}>
-        <form onSubmit={handleSubmit} noValidate style={{ width: '100%', maxWidth: '400px' }}>
+      
+      <p className="auth-brand-footer">copyright &copy; 2026 Recallo</p>
+      </div>
+
+
+      <div className="auth-main">
+        <form className="auth-form" onSubmit={handleSubmit} noValidate>
           {resetSubmitted ? (
             <>
-              <h2 style={{ margin: '0 0 4px 0', fontSize: '24px', color: '#111111', textAlign: 'left' }}>
-                Check your email
-              </h2>
-              <p style={{ margin: '0 0 24px 0', fontSize: '14px', color: '#666666', textAlign: 'left' }}>
+              <h2 className="auth-title">Check your email</h2>
+              <p className="auth-subtitle">
                 If an account exists for {email.trim()}, password reset instructions will be sent.
               </p>
-              <div role="status" style={{ marginBottom: '20px', padding: '10px 14px', borderRadius: '12px', backgroundColor: '#fff4df', color: '#664d03', fontSize: '13px', textAlign: 'left' }}>
+              <div className="auth-notice" role="status">
                 Frontend preview only: no email has been sent yet.
               </div>
-              <button
-                type="button"
-                onClick={returnToLogin}
-                style={{ width: '100%', padding: '12px', border: 'none', borderRadius: '20px', backgroundColor: PINK, fontWeight: 'bold', fontSize: '14px', cursor: 'pointer' }}
-              >
+              <button className="auth-submit" type="button" onClick={returnToLogin}>
                 Back to log in
               </button>
             </>
           ) : (
             <>
-              <h2 style={{ margin: '0 0 4px 0', fontSize: '24px', color: '#111111', textAlign: 'left' }}>
+              <h2 className="auth-title">
                 {isForgotPassword ? 'Forgot password?' : isRegister ? 'Create your account' : 'Log in'}
               </h2>
-              <p style={{ margin: '0 0 24px 0', fontSize: '14px', color: '#666666', textAlign: 'left' }}>
+              <p className="auth-subtitle">
                 {isForgotPassword
                   ? 'Enter the email address associated with your account.'
                   : isRegister
@@ -166,12 +158,8 @@ export default function AuthPage() {
                     <Field label="Confirm password" type="password" value={confirm} onChange={setConfirm} autoComplete="new-password" />
                   )}
                   {!isRegister && (
-                    <p style={{ margin: '-4px 0 16px 0', textAlign: 'right' }}>
-                      <button
-                        type="button"
-                        onClick={showForgotPassword}
-                        style={{ background: 'none', border: 'none', padding: 0, fontSize: '13px', color: '#111111', textDecoration: 'underline', cursor: 'pointer' }}
-                      >
+                    <p className="auth-forgot-row">
+                      <button className="auth-link" type="button" onClick={showForgotPassword}>
                         Forgot password?
                       </button>
                     </p>
@@ -180,38 +168,26 @@ export default function AuthPage() {
               )}
 
               {error && (
-                <div role="alert" style={{ marginBottom: '16px', padding: '10px 14px', borderRadius: '12px', backgroundColor: '#fde3e3', color: '#8a1f1f', fontSize: '13px', textAlign: 'left' }}>
+                <div className="auth-error" role="alert">
                   {error}
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={loading}
-                style={{ width: '100%', padding: '12px', border: 'none', borderRadius: '20px', backgroundColor: PINK, fontWeight: 'bold', fontSize: '14px', cursor: loading ? 'default' : 'pointer', opacity: loading ? 0.7 : 1 }}
-              >
+              <button className="auth-submit" type="submit" disabled={loading}>
                 {loading ? 'Please wait...' : isForgotPassword ? 'Continue' : isRegister ? 'Create account' : 'Log in'}
               </button>
 
               {isForgotPassword ? (
-                <p style={{ marginTop: '20px', fontSize: '13px', color: '#555555', textAlign: 'center' }}>
+                <p className="auth-switch">
                   Remember your password?{' '}
-                  <button
-                    type="button"
-                    onClick={returnToLogin}
-                    style={{ background: 'none', border: 'none', padding: 0, fontWeight: 'bold', fontSize: '13px', color: '#111111', textDecoration: 'underline', cursor: 'pointer' }}
-                  >
+                  <button className="auth-link auth-link-strong" type="button" onClick={returnToLogin}>
                     Log in
                   </button>
                 </p>
               ) : (
-                <p style={{ marginTop: '20px', fontSize: '13px', color: '#555555', textAlign: 'center' }}>
-                  {isRegister ? 'Already have an account? ' : 'New to AdaptiLearn? '}
-                  <button
-                    type="button"
-                    onClick={switchMode}
-                    style={{ background: 'none', border: 'none', padding: 0, fontWeight: 'bold', fontSize: '13px', color: '#111111', textDecoration: 'underline', cursor: 'pointer' }}
-                  >
+                <p className="auth-switch">
+                  {isRegister ? 'Already have an account? ' : 'New to Recallo? '}
+                  <button className="auth-link auth-link-strong" type="button" onClick={switchMode}>
                     {isRegister ? 'Log in' : 'Create an account'}
                   </button>
                 </p>
@@ -223,4 +199,3 @@ export default function AuthPage() {
     </div>
   );
 }
- 
