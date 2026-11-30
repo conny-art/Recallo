@@ -115,8 +115,8 @@ class CrudApiIntegrationTest {
                 .andExpect(jsonPath("$[0].topicName").value("Cells"));
 
         String objectPath = student.get("id").asLong() + "/" + subject.get("id").asLong() + "/syllabus.pdf";
-        when(storageService.upload(eq(student.get("id").asLong()), eq(subject.get("id").asLong()), any()))
-                .thenReturn(new SupabaseStorageService.StoredSyllabus(objectPath, "Biology_101.pdf"));
+        when(storageService.uploadSyllabus(eq(student.get("id").asLong()), eq(subject.get("id").asLong()), any()))
+                .thenReturn(new SupabaseStorageService.StoredFile(objectPath, "Biology_101.pdf"));
         mockMvc.perform(multipart("/api/subjects/" + subject.get("id").asLong() + "/syllabus")
                         .file(new MockMultipartFile("file", "Biology_101.pdf", "application/pdf", new byte[]{1, 2, 3}))
                         .param("studentId", String.valueOf(student.get("id").asLong())))
@@ -135,14 +135,74 @@ class CrudApiIntegrationTest {
                         .param("studentId", String.valueOf(otherStudent.get("id").asLong())))
                 .andExpect(status().isNotFound());
 
-        String storageConfigError = "Syllabus storage is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, and use a valid bucket name.";
-        when(storageService.upload(eq(student.get("id").asLong()), eq(subject.get("id").asLong()), any()))
+        String storageConfigError = "File storage is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, and use a valid bucket name.";
+        when(storageService.uploadSyllabus(eq(student.get("id").asLong()), eq(subject.get("id").asLong()), any()))
                 .thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, storageConfigError));
         mockMvc.perform(multipart("/api/subjects/" + subject.get("id").asLong() + "/syllabus")
                         .file(new MockMultipartFile("file", "Biology_101.pdf", "application/pdf", new byte[]{1, 2, 3}))
                         .param("studentId", String.valueOf(student.get("id").asLong())))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.message").value(storageConfigError));
+    }
+
+    @Test
+    void learningMaterialsUploadListAndOpenUnderTheirOwningTopic() throws Exception {
+        JsonNode student = create("/api/students",
+                "{\"name\":\"Material Owner\",\"email\":\"materials@example.com\",\"password\":\"secret123\"}");
+        JsonNode otherStudent = create("/api/students",
+                "{\"name\":\"Other Owner\",\"email\":\"other-materials@example.com\",\"password\":\"secret123\"}");
+        JsonNode subject = create("/api/subjects",
+                "{\"studentId\":" + student.get("id").asLong()
+                        + ",\"subjectName\":\"Biology\",\"description\":\"Biology basics\"}");
+        JsonNode topic = create("/api/topics",
+                "{\"subjectId\":" + subject.get("id").asLong()
+                        + ",\"topicName\":\"Cells\",\"topicOrder\":1}");
+        JsonNode otherSubject = create("/api/subjects",
+                "{\"studentId\":" + otherStudent.get("id").asLong()
+                        + ",\"subjectName\":\"Chemistry\",\"description\":\"Chemistry basics\"}");
+        JsonNode otherTopic = create("/api/topics",
+                "{\"subjectId\":" + otherSubject.get("id").asLong()
+                        + ",\"topicName\":\"Atoms\",\"topicOrder\":1}");
+
+        String objectPath = student.get("id").asLong() + "/materials/"
+                + topic.get("id").asLong() + "/cell-notes.pdf";
+        when(storageService.uploadMaterial(eq(student.get("id").asLong()), eq(topic.get("id").asLong()), any()))
+                .thenReturn(new SupabaseStorageService.StoredFile(objectPath, "cell-notes.pdf"));
+
+        MvcResult uploadResult = mockMvc.perform(multipart("/api/materials/upload")
+                        .file(new MockMultipartFile("file", "cell-notes.pdf", "application/pdf", new byte[]{1, 2, 3}))
+                        .param("studentId", String.valueOf(student.get("id").asLong()))
+                        .param("topicId", String.valueOf(topic.get("id").asLong())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.topicId").value(topic.get("id").asLong()))
+                .andExpect(jsonPath("$.title").value("cell-notes.pdf"))
+                .andExpect(jsonPath("$.filePath").value(objectPath))
+                .andReturn();
+        JsonNode material = objectMapper.readTree(uploadResult.getResponse().getContentAsString());
+
+        mockMvc.perform(get("/api/materials/by-student/" + student.get("id").asLong()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].topicId").value(topic.get("id").asLong()));
+        mockMvc.perform(get("/api/materials/by-student/" + otherStudent.get("id").asLong()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        String signedUrl = "https://example.supabase.co/storage/v1/object/sign/syllabi/"
+                + objectPath + "?token=material";
+        when(storageService.createSignedUrl(objectPath)).thenReturn(signedUrl);
+        mockMvc.perform(get("/api/materials/" + material.get("id").asLong() + "/file")
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", signedUrl));
+        mockMvc.perform(get("/api/materials/" + material.get("id").asLong() + "/file")
+                        .param("studentId", String.valueOf(otherStudent.get("id").asLong())))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(multipart("/api/materials/upload")
+                        .file(new MockMultipartFile("file", "wrong-topic.pdf", "application/pdf", new byte[]{1}))
+                        .param("studentId", String.valueOf(student.get("id").asLong()))
+                        .param("topicId", String.valueOf(otherTopic.get("id").asLong())))
+                .andExpect(status().isNotFound());
     }
 
     private JsonNode create(String path, String json) throws Exception {

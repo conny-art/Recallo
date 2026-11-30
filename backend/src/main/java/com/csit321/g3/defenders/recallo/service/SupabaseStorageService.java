@@ -45,23 +45,31 @@ public class SupabaseStorageService {
         this.serviceRoleKey = serviceRoleKey;
     }
 
-    public StoredSyllabus upload(Long studentId, Long subjectId, MultipartFile file) {
+    public StoredFile uploadSyllabus(Long studentId, Long subjectId, MultipartFile file) {
+        return uploadFile(studentId + "/" + subjectId, file);
+    }
+
+    public StoredFile uploadMaterial(Long studentId, Long topicId, MultipartFile file) {
+        return uploadFile(studentId + "/materials/" + topicId, file);
+    }
+
+    private StoredFile uploadFile(String objectDirectory, MultipartFile file) {
         ensureConfigured();
         if (file == null || file.isEmpty()) {
-            throw new ResponseStatusException(BAD_REQUEST, "Choose a non-empty syllabus file");
+            throw new ResponseStatusException(BAD_REQUEST, "Choose a non-empty file");
         }
         if (file.getSize() > MAX_FILE_SIZE) {
-            throw new ResponseStatusException(PAYLOAD_TOO_LARGE, "Syllabus files must be 20 MB or smaller");
+            throw new ResponseStatusException(PAYLOAD_TOO_LARGE, "Files must be 20 MB or smaller");
         }
 
         String fileName = getSafeFileName(file.getOriginalFilename());
         int extensionIndex = fileName.lastIndexOf('.');
         String extension = extensionIndex < 0 ? "" : fileName.substring(extensionIndex).toLowerCase(Locale.ROOT);
         if (!ALLOWED_EXTENSIONS.contains(extension)) {
-            throw new ResponseStatusException(BAD_REQUEST, "Upload a PDF, DOC, DOCX, or TXT syllabus");
+            throw new ResponseStatusException(BAD_REQUEST, "Upload a PDF, DOC, DOCX, or TXT file");
         }
 
-        String objectPath = studentId + "/" + subjectId + "/" + UUID.randomUUID() + extension;
+        String objectPath = objectDirectory + "/" + UUID.randomUUID() + extension;
         ensureBucket();
         try {
             restClient.post()
@@ -77,9 +85,9 @@ public class SupabaseStorageService {
         } catch (ResourceAccessException exception) {
             throw new ResponseStatusException(BAD_GATEWAY, "Could not reach Supabase Storage", exception);
         } catch (IOException exception) {
-            throw new ResponseStatusException(BAD_REQUEST, "Could not read the uploaded syllabus file", exception);
+            throw new ResponseStatusException(BAD_REQUEST, "Could not read the uploaded file", exception);
         }
-        return new StoredSyllabus(objectPath, fileName);
+        return new StoredFile(objectPath, fileName);
     }
 
     public String createSignedUrl(String objectPath) {
@@ -142,7 +150,7 @@ public class SupabaseStorageService {
                 || !bucket.matches("[a-z0-9][a-z0-9_-]{0,62}")) {
             throw new ResponseStatusException(
                     SERVICE_UNAVAILABLE,
-                    "Syllabus storage is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, and use a valid bucket name.");
+                    "File storage is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, and use a valid bucket name.");
         }
     }
 
@@ -187,6 +195,6 @@ public class SupabaseStorageService {
                 exception);
     }
 
-    public record StoredSyllabus(String objectPath, String fileName) {
+    public record StoredFile(String objectPath, String fileName) {
     }
 }

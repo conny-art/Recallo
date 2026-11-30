@@ -25,11 +25,6 @@ export const ASSESSMENTS = [
   { title: 'Algorithm Check-in', subject: 'CSIT301', topic: 'Sorting & Searching Algorithms', questions: 8, score: 75 },
 ];
 
-export const MATERIALS = [
-  { title: 'ERD lecture notes.pdf', topic: 'Entity Relationship Diagrams & Attributes', location: 'CSIT321 / Week 2' },
-  { title: 'Sorting algorithms.pdf', topic: 'Sorting & Searching Algorithms', location: 'CSIT301 / Week 4' },
-];
-
 export const ANSWER_OPTIONS = [
   { key: 'A', text: 'Find a particular item in a collection.' },
   { key: 'B', text: 'Arrange items in a specific order.', correct: true },

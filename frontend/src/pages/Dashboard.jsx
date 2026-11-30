@@ -11,7 +11,7 @@ import QuizPage from './QuizPage';
 import SocialsPage from './SocialsPage';
 import SubjectsPage from './SubjectsPage';
 import TopicsPage from './TopicsPage';
-import { ASSESSMENTS, MATERIALS, SUBJECTS } from './dashboardData';
+import { ASSESSMENTS, SUBJECTS } from './dashboardData';
 import './Dashboard.css';
 
 const NAV_ITEMS = [
@@ -31,6 +31,7 @@ export default function Dashboard() {
   const { user } = useAuth();
   const firstName = user?.fullName?.split(' ')[0] || 'there';
   const [activePage, setActivePage] = useState('Home');
+  const [materialsTopicId, setMaterialsTopicId] = useState(null);
   const topics = SUBJECTS.flatMap((subject) =>
     subject.topics.map((topic, index) => ({ ...topic, subject: subject.code, order: index + 1 })),
   );
@@ -49,7 +50,14 @@ export default function Dashboard() {
       pageContent = <AssessmentsPage assessments={ASSESSMENTS} onStartQuiz={() => onNavigate('Quiz')} />;
       break;
     case 'Topics':
-      pageContent = <TopicsPage subjects={SUBJECTS} />;
+      pageContent = (
+        <TopicsPage
+          onOpenMaterials={(topicId) => {
+            setMaterialsTopicId(topicId);
+            onNavigate('Materials');
+          }}
+        />
+      );
       break;
     case 'Quiz':
       pageContent = <QuizPage />;
@@ -58,7 +66,7 @@ export default function Dashboard() {
       pageContent = <ProgressPage topics={topics} />;
       break;
     case 'Materials':
-      pageContent = <MaterialsPage materials={MATERIALS} />;
+      pageContent = <MaterialsPage initialTopicId={materialsTopicId} />;
       break;
     case 'Socials':
       pageContent = <SocialsPage />;

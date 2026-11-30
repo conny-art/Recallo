@@ -46,7 +46,7 @@ public class SubjectController extends CrudController<Subject> {
             @RequestParam Long studentId,
             @RequestPart("file") MultipartFile file) {
         Subject subject = findOwnedSubject(subjectId, studentId);
-        SupabaseStorageService.StoredSyllabus stored = storageService.upload(studentId, subjectId, file);
+        SupabaseStorageService.StoredFile stored = storageService.uploadSyllabus(studentId, subjectId, file);
         subject.setSyllabusFile(stored.objectPath());
         subject.setSyllabusName(stored.fileName());
         return repository.save(subject);
