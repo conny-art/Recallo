@@ -1,6 +1,7 @@
 package com.csit321.g3.defenders.adaptilearn;
 
 import com.csit321.g3.defenders.recallo.RecalloApplication;
+import com.csit321.g3.defenders.recallo.service.SupabaseStorageService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -8,12 +9,20 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.server.ResponseStatusException;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -23,6 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.username=sa",
         "spring.datasource.password=",
         "spring.jpa.hibernate.ddl-auto=create-drop",
+        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
         "spring.jpa.open-in-view=false"
 })
 @AutoConfigureMockMvc
@@ -33,6 +43,9 @@ class CrudApiIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @MockitoBean
+    private SupabaseStorageService storageService;
 
     @Test
     void createsRecordsAcrossTheErDAndDoesNotReturnStudentPassword() throws Exception {
@@ -74,6 +87,62 @@ class CrudApiIntegrationTest {
         mockMvc.perform(get("/api/progress"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void subjectsAndSyllabusEndpointsUseTheRequestedStudentAndReturnAWorkingLink() throws Exception {
+        JsonNode student = create("/api/students",
+                "{\"name\":\"Subject Owner\",\"email\":\"subjects@example.com\",\"password\":\"secret123\"}");
+        JsonNode otherStudent = create("/api/students",
+                "{\"name\":\"Another Student\",\"email\":\"another-subjects@example.com\",\"password\":\"secret123\"}");
+        JsonNode subject = create("/api/subjects",
+                "{\"studentId\":" + student.get("id").asLong()
+                        + ",\"subjectName\":\"Biology 101\",\"description\":\"Introductory biology\"}");
+        create("/api/topics",
+                "{\"subjectId\":" + subject.get("id").asLong()
+                        + ",\"topicName\":\"Cells\",\"topicOrder\":1}");
+        create("/api/subjects",
+                "{\"studentId\":" + otherStudent.get("id").asLong()
+                        + ",\"subjectName\":\"Chemistry\",\"description\":\"Chemistry basics\"}");
+
+        mockMvc.perform(get("/api/subjects/by-student/" + student.get("id").asLong()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].subjectName").value("Biology 101"));
+        mockMvc.perform(get("/api/topics/by-subject/" + subject.get("id").asLong()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].topicName").value("Cells"));
+
+        String objectPath = student.get("id").asLong() + "/" + subject.get("id").asLong() + "/syllabus.pdf";
+        when(storageService.upload(eq(student.get("id").asLong()), eq(subject.get("id").asLong()), any()))
+                .thenReturn(new SupabaseStorageService.StoredSyllabus(objectPath, "Biology_101.pdf"));
+        mockMvc.perform(multipart("/api/subjects/" + subject.get("id").asLong() + "/syllabus")
+                        .file(new MockMultipartFile("file", "Biology_101.pdf", "application/pdf", new byte[]{1, 2, 3}))
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.syllabusFile").value(objectPath))
+                .andExpect(jsonPath("$.syllabusName").value("Biology_101.pdf"));
+
+        String signedUrl = "https://example.supabase.co/storage/v1/object/sign/syllabi/" + objectPath + "?token=test";
+        when(storageService.createSignedUrl(objectPath)).thenReturn(signedUrl);
+        mockMvc.perform(get("/api/subjects/" + subject.get("id").asLong() + "/syllabus")
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", signedUrl));
+
+        mockMvc.perform(get("/api/subjects/" + subject.get("id").asLong() + "/syllabus")
+                        .param("studentId", String.valueOf(otherStudent.get("id").asLong())))
+                .andExpect(status().isNotFound());
+
+        String storageConfigError = "Syllabus storage is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, and use a valid bucket name.";
+        when(storageService.upload(eq(student.get("id").asLong()), eq(subject.get("id").asLong()), any()))
+                .thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, storageConfigError));
+        mockMvc.perform(multipart("/api/subjects/" + subject.get("id").asLong() + "/syllabus")
+                        .file(new MockMultipartFile("file", "Biology_101.pdf", "application/pdf", new byte[]{1, 2, 3}))
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message").value(storageConfigError));
     }
 
     private JsonNode create(String path, String json) throws Exception {
