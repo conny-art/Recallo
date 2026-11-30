@@ -31,15 +31,9 @@ export default function Dashboard() {
   const { user } = useAuth();
   const firstName = user?.fullName?.split(' ')[0] || 'there';
   const [activePage, setActivePage] = useState('Home');
-  const [selectedCode, setSelectedCode] = useState(SUBJECTS[0].code);
-  const [uploadedName, setUploadedName] = useState('');
-  const selectedSubject = SUBJECTS.find((subject) => subject.code === selectedCode) || SUBJECTS[0];
   const topics = SUBJECTS.flatMap((subject) =>
     subject.topics.map((topic, index) => ({ ...topic, subject: subject.code, order: index + 1 })),
   );
-  const onUpload = (file) => {
-    if (file) setUploadedName(file.name);
-  };
   const onNavigate = (page) => setActivePage(page);
 
   let pageContent;
@@ -47,12 +41,6 @@ export default function Dashboard() {
     case 'Subjects':
       pageContent = (
         <SubjectsPage
-          subjects={SUBJECTS}
-          selectedSubject={selectedSubject}
-          selectedCode={selectedCode}
-          onSelectSubject={setSelectedCode}
-          uploadedName={uploadedName}
-          onUpload={onUpload}
           onStartQuiz={() => onNavigate('Quiz')}
         />
       );

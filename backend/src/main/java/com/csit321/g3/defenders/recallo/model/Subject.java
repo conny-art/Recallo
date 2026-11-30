@@ -45,6 +45,9 @@ public class Subject extends BaseEntity {
     @Column(name = "syllabus_file")
     private String syllabusFile;
 
+    @Column(name = "syllabus_name")
+    private String syllabusName;
+
     @PrePersist
     void setCreatedAt() {
         if (dateCreated == null) {
