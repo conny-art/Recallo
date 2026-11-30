@@ -108,7 +108,7 @@ export default function AuthPage() {
         </p>
       </div>
       
-      <p className="auth-brand-footer">copyright &copy; 2026 Recallo</p>
+      <p className="auth-brand-footer">&copy; 2026 Recallo</p>
       </div>
 
 
@@ -155,7 +155,8 @@ export default function AuthPage() {
                     placeholder={isRegister ? 'At least 8 characters' : 'Your password'}
                   />
                   {isRegister && (
-                    <Field label="Confirm password" type="password" value={confirm} onChange={setConfirm} autoComplete="new-password" />
+                    <Field label="Confirm password" type="password" value={confirm} onChange={setConfirm} autoComplete="new-password"
+                    placeholder={isRegister ? 'At least 8 characters' : 'Your password'} />
                   )}
                   {!isRegister && (
                     <p className="auth-forgot-row">
