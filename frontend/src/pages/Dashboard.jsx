@@ -98,7 +98,7 @@ export default function Dashboard() {
       <aside className="dashboard-sidebar">
         <div className="dashboard-brand">
           <span className="dashboard-brand-icon" aria-hidden="true">📖</span>
-          <span>AdaptiLearn</span>
+          <span>Recallo</span>
         </div>
 
         <p className="sidebar-label">LEARNING SPACE</p>
