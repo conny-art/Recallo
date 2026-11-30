@@ -9,7 +9,7 @@ function sortTopics(items) {
   return [...items].sort((a, b) => a.topicOrder - b.topicOrder);
 }
 
-export default function TopicsPage({ onOpenMaterials }) {
+export default function TopicsPage({ onOpenMaterials, onDataChanged }) {
   const { user } = useAuth();
   const [subjects, setSubjects] = useState([]);
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
@@ -141,6 +141,7 @@ export default function TopicsPage({ onOpenMaterials }) {
         ));
         setNotice('Topic updated.');
       }
+      onDataChanged?.();
       setIsFormOpen(false);
       setForm(EMPTY_FORM);
       setEditingTopicId(null);
@@ -159,6 +160,7 @@ export default function TopicsPage({ onOpenMaterials }) {
     try {
       await deleteTopic(topic.id);
       setTopics((current) => current.filter((item) => item.id !== topic.id));
+      onDataChanged?.();
       setNotice('Topic deleted.');
       if (editingTopicId === topic.id) {
         setIsFormOpen(false);
@@ -324,7 +326,7 @@ export default function TopicsPage({ onOpenMaterials }) {
             )}
           </>
         )}
-        </section>
+      </section>
     </>
   );
 }

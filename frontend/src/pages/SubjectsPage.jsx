@@ -31,7 +31,7 @@ function validateFile(file) {
   return '';
 }
 
-export default function SubjectsPage({ onStartQuiz }) {
+export default function SubjectsPage({ onStartQuiz, onDataChanged }) {
   const { user } = useAuth();
   const newFileInputRef = useRef(null);
   const selectedFileInputRef = useRef(null);
@@ -142,6 +142,7 @@ export default function SubjectsPage({ onStartQuiz }) {
       setSelectedSubjectId(created.id);
       setIsFormOpen(false);
       setNewSyllabus(null);
+      onDataChanged?.();
 
       if (newSyllabus) {
         try {
@@ -149,6 +150,7 @@ export default function SubjectsPage({ onStartQuiz }) {
           setSubjects((current) => current.map((subject) => (
             subject.id === updated.id ? updated : subject
           )));
+          onDataChanged?.();
           setNotice(`Subject added and ${updated.syllabusName} uploaded.`);
         } catch (error) {
           setSubjectError(`Subject added, but the syllabus upload failed: ${error.message}`);
@@ -182,6 +184,7 @@ export default function SubjectsPage({ onStartQuiz }) {
       setSubjects((current) => current.map((subject) => (
         subject.id === updated.id ? updated : subject
       )));
+      onDataChanged?.();
       setNotice(`${updated.syllabusName} uploaded.`);
     } catch (error) {
       setSubjectError(error.message);
@@ -322,7 +325,7 @@ export default function SubjectsPage({ onStartQuiz }) {
                     {selectedSubject.description || 'No description added.'}
                   </p>
                 </div>
-                <button className="primary-button" type="button" onClick={onStartQuiz}>
+                <button className="primary-button" type="button" onClick={() => onStartQuiz?.()}>
                   Start Quiz →
                 </button>
               </div>
