@@ -39,6 +39,13 @@ export function createSubject(subject) {
   });
 }
 
+export function deleteSubject(subjectId, studentId) {
+  const query = new URLSearchParams({ studentId: String(studentId) });
+  return apiRequest(`/api/subjects/${encodeURIComponent(subjectId)}?${query}`, {
+    method: 'DELETE',
+  });
+}
+
 export function uploadSyllabus(subjectId, studentId, file) {
   const formData = new FormData();
   formData.append('file', file);
@@ -49,7 +56,36 @@ export function uploadSyllabus(subjectId, studentId, file) {
   });
 }
 
+export function analyzeSyllabus(subjectId, studentId, file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  const query = new URLSearchParams({ studentId: String(studentId) });
+  return apiRequest(`/api/subjects/${encodeURIComponent(subjectId)}/syllabus/analyze?${query}`, {
+    method: 'POST',
+    body: formData,
+  });
+}
+
+export function analyzeStoredSyllabus(subjectId, studentId) {
+  const query = new URLSearchParams({ studentId: String(studentId) });
+  return apiRequest(`/api/subjects/${encodeURIComponent(subjectId)}/syllabus/analyze?${query}`);
+}
+
+export function saveSyllabusTopics(subjectId, studentId, topics) {
+  const query = new URLSearchParams({ studentId: String(studentId) });
+  return apiRequest(`/api/subjects/${encodeURIComponent(subjectId)}/syllabus/topics?${query}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ topics }),
+  });
+}
+
 export function getSyllabusHref(subjectId, studentId) {
   const query = new URLSearchParams({ studentId: String(studentId) });
   return `${API_URL}/api/subjects/${encodeURIComponent(subjectId)}/syllabus?${query}`;
+}
+
+export function getSyllabusDownloadHref(subjectId, studentId) {
+  const query = new URLSearchParams({ studentId: String(studentId) });
+  return `${API_URL}/api/subjects/${encodeURIComponent(subjectId)}/syllabus/download?${query}`;
 }

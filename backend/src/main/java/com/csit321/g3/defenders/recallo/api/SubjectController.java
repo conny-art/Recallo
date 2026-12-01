@@ -10,6 +10,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +28,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -126,10 +129,22 @@ public class SubjectController extends CrudController<Subject> {
             @RequestParam Long studentId,
             @RequestPart("file") MultipartFile file) {
         Subject subject = findOwnedSubject(subjectId, studentId);
+        String previousSyllabusFile = subject.getSyllabusFile();
         SupabaseStorageService.StoredFile stored = storageService.uploadSyllabus(studentId, subjectId, file);
         subject.setSyllabusFile(stored.objectPath());
         subject.setSyllabusName(stored.fileName());
-        return repository.save(subject);
+        Subject savedSubject = repository.save(subject);
+        if (previousSyllabusFile != null
+                && !previousSyllabusFile.isBlank()
+                && !previousSyllabusFile.equals(stored.objectPath())) {
+            try {
+                storageService.deleteFile(previousSyllabusFile);
+            } catch (RuntimeException ignored) {
+                // The replacement is already saved; leave the old object as an orphan rather than
+                // reporting a failed upload and losing the confirmed new syllabus reference.
+            }
+        }
+        return savedSubject;
     }
 
     @PostMapping(value = "/{subjectId}/syllabus/analyze", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -195,11 +210,51 @@ public class SubjectController extends CrudController<Subject> {
             @PathVariable Long subjectId,
             @RequestParam Long studentId) {
         Subject subject = findOwnedSubject(subjectId, studentId);
+        requireStoredSyllabus(subject);
+        URI signedUrl = URI.create(storageService.createSignedUrl(subject.getSyllabusFile()));
+        return ResponseEntity.status(HttpStatus.FOUND).location(signedUrl).build();
+    }
+
+    @GetMapping("/{subjectId}/syllabus/download")
+    public ResponseEntity<byte[]> downloadSyllabus(
+            @PathVariable Long subjectId,
+            @RequestParam Long studentId) {
+        Subject subject = findOwnedSubject(subjectId, studentId);
+        requireStoredSyllabus(subject);
+        byte[] content = storageService.downloadFile(subject.getSyllabusFile());
+        String fileName = subject.getSyllabusName() == null || subject.getSyllabusName().isBlank()
+                ? "syllabus"
+                : subject.getSyllabusName();
+        MediaType contentType = contentTypeForFileName(fileName);
+        return ResponseEntity.ok()
+                .contentType(contentType)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(fileName, StandardCharsets.UTF_8).build().toString())
+                .body(content);
+    }
+
+    private static void requireStoredSyllabus(Subject subject) {
         if (subject.getSyllabusFile() == null || subject.getSyllabusFile().isBlank()) {
             throw new ResponseStatusException(NOT_FOUND, "No syllabus has been uploaded for this subject");
         }
-        URI signedUrl = URI.create(storageService.createSignedUrl(subject.getSyllabusFile()));
-        return ResponseEntity.status(HttpStatus.FOUND).location(signedUrl).build();
+    }
+
+    private static MediaType contentTypeForFileName(String fileName) {
+        String lowerName = fileName.toLowerCase(Locale.ROOT);
+        if (lowerName.endsWith(".pdf")) {
+            return MediaType.APPLICATION_PDF;
+        }
+        if (lowerName.endsWith(".doc")) {
+            return MediaType.parseMediaType("application/msword");
+        }
+        if (lowerName.endsWith(".docx")) {
+            return MediaType.parseMediaType(
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        }
+        if (lowerName.endsWith(".txt")) {
+            return MediaType.TEXT_PLAIN;
+        }
+        return MediaType.APPLICATION_OCTET_STREAM;
     }
 
     private Subject findOwnedSubject(Long subjectId, Long studentId) {

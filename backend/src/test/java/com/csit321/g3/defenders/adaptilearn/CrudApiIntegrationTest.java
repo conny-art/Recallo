@@ -15,10 +15,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -131,6 +135,14 @@ class CrudApiIntegrationTest {
                         .param("studentId", String.valueOf(student.get("id").asLong())))
                 .andExpect(status().isFound())
                 .andExpect(header().string("Location", signedUrl));
+
+        byte[] syllabusContent = "Biology syllabus".getBytes(StandardCharsets.UTF_8);
+        when(storageService.downloadFile(objectPath)).thenReturn(syllabusContent);
+        mockMvc.perform(get("/api/subjects/" + subject.get("id").asLong() + "/syllabus/download")
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition", containsString("Biology_101.pdf")))
+                .andExpect(content().bytes(syllabusContent));
 
         mockMvc.perform(get("/api/subjects/" + subject.get("id").asLong() + "/syllabus")
                         .param("studentId", String.valueOf(otherStudent.get("id").asLong())))

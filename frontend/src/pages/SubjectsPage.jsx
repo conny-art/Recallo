@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../AuthContext';
 import {
+  analyzeSyllabus,
+  analyzeStoredSyllabus,
   createSubject,
+  deleteSubject,
+  getSyllabusDownloadHref,
   getSyllabusHref,
   listSubjects,
   listTopics,
+  saveSyllabusTopics,
   uploadSyllabus,
 } from '../api/subjects';
 import DashboardPageHeading from './DashboardPageHeading';
@@ -48,6 +53,8 @@ export default function SubjectsPage({ onStartQuiz }) {
   const [formError, setFormError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isAnalyzingSyllabus, setIsAnalyzingSyllabus] = useState(false);
+  const [isDeletingSubject, setIsDeletingSubject] = useState(false);
 
   useEffect(() => {
     if (!user?.id) return undefined;
@@ -109,6 +116,66 @@ export default function SubjectsPage({ onStartQuiz }) {
     setIsFormOpen(true);
   }
 
+  async function requestSyllabusAnalysis(subjectId, requestAnalysis) {
+    setIsAnalyzingSyllabus(true);
+    setSubjectError('');
+    setNotice('');
+    try {
+      const analysis = await requestAnalysis();
+      if (!analysis.textExtracted) {
+        setSubjectError(
+          'No readable text was found, so no topics were added. This may be a scanned PDF; try a text-based syllabus.',
+        );
+        return;
+      }
+
+      const suggestedTopics = analysis.suggestedTopics ?? [];
+      if (suggestedTopics.length === 0) {
+        setNotice('Syllabus text was read, but no topics were identified automatically. You can add topics from the Topics page.');
+        return;
+      }
+
+      let addedTopics;
+      try {
+        addedTopics = await saveSyllabusTopics(subjectId, user.id, suggestedTopics);
+      } catch (error) {
+        setSubjectError(`Syllabus text was read, but its topics could not be saved: ${error.message}`);
+        return;
+      }
+
+      setTopicResult((current) => ({
+        subjectId,
+        items: [
+          ...(current.subjectId === subjectId ? current.items : []),
+          ...addedTopics,
+        ].sort((a, b) => a.topicOrder - b.topicOrder),
+        error: '',
+      }));
+      setNotice(addedTopics.length > 0
+        ? `Automatically added ${addedTopics.length} topics from the syllabus. You can edit them from the Topics page.`
+        : 'The syllabus topics were already in this subject. You can edit them from the Topics page.');
+    } catch (error) {
+      setSubjectError(`Could not read the syllabus text: ${error.message}`);
+    } finally {
+      setIsAnalyzingSyllabus(false);
+    }
+  }
+
+  function analyzeUploadedSyllabus(subjectId, file) {
+    return requestSyllabusAnalysis(
+      subjectId,
+      () => analyzeSyllabus(subjectId, user.id, file),
+    );
+  }
+
+  function analyzeStoredSubjectSyllabus() {
+    if (!selectedSubject || !user?.id) return;
+    return requestSyllabusAnalysis(
+      selectedSubject.id,
+      () => analyzeStoredSyllabus(selectedSubject.id, user.id),
+    );
+  }
+
   function handleNewFileChange(event) {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -144,12 +211,15 @@ export default function SubjectsPage({ onStartQuiz }) {
       setNewSyllabus(null);
 
       if (newSyllabus) {
+        await analyzeUploadedSyllabus(created.id, newSyllabus);
         try {
           const updated = await uploadSyllabus(created.id, user.id, newSyllabus);
           setSubjects((current) => current.map((subject) => (
             subject.id === updated.id ? updated : subject
           )));
-          setNotice(`Subject added and ${updated.syllabusName} uploaded.`);
+          setNotice((current) => current
+            ? `Subject added and ${updated.syllabusName} uploaded. ${current}`
+            : `Subject added and ${updated.syllabusName} uploaded.`);
         } catch (error) {
           setSubjectError(`Subject added, but the syllabus upload failed: ${error.message}`);
         }
@@ -177,16 +247,43 @@ export default function SubjectsPage({ onStartQuiz }) {
     setIsUploading(true);
     setSubjectError('');
     setNotice('');
+    await analyzeUploadedSyllabus(selectedSubject.id, file);
     try {
       const updated = await uploadSyllabus(selectedSubject.id, user.id, file);
       setSubjects((current) => current.map((subject) => (
         subject.id === updated.id ? updated : subject
       )));
-      setNotice(`${updated.syllabusName} uploaded.`);
+      setNotice((current) => current
+        ? `${updated.syllabusName} uploaded. ${current}`
+        : `${updated.syllabusName} uploaded.`);
     } catch (error) {
       setSubjectError(error.message);
     } finally {
       setIsUploading(false);
+    }
+  }
+
+  async function handleDeleteSelectedSubject() {
+    if (!selectedSubject || !user?.id || isDeletingSubject) return;
+    const confirmed = window.confirm(
+      `Delete "${selectedSubject.subjectName}"? Its topics, materials, assessments, quiz results, progress, and syllabus will also be deleted. This cannot be undone.`,
+    );
+    if (!confirmed) return;
+
+    setIsDeletingSubject(true);
+    setSubjectError('');
+    setNotice('');
+    try {
+      await deleteSubject(selectedSubject.id, user.id);
+      const remainingSubjects = subjects.filter((subject) => subject.id !== selectedSubject.id);
+      setSubjects(remainingSubjects);
+      setSelectedSubjectId(remainingSubjects[0]?.id ?? null);
+      setTopicResult({ subjectId: null, items: [], error: '' });
+      setNotice(`Deleted "${selectedSubject.subjectName}".`);
+    } catch (error) {
+      setSubjectError(`Could not delete the subject: ${error.message}`);
+    } finally {
+      setIsDeletingSubject(false);
     }
   }
 
@@ -322,36 +419,82 @@ export default function SubjectsPage({ onStartQuiz }) {
                     {selectedSubject.description || 'No description added.'}
                   </p>
                 </div>
-                <button className="primary-button" type="button" onClick={onStartQuiz}>
-                  Start Quiz →
-                </button>
+                <div className="subject-detail-actions">
+                  <button className="primary-button" type="button" onClick={onStartQuiz}>
+                    Start Quiz →
+                  </button>
+                  <button
+                    className="subject-delete-button"
+                    type="button"
+                    onClick={handleDeleteSelectedSubject}
+                    disabled={isDeletingSubject}
+                  >
+                    {isDeletingSubject ? 'Deleting…' : 'Delete subject'}
+                  </button>
+                </div>
               </div>
               <div className="section-divider" />
               <div className="syllabus-detail">
                 <span className="file-icon" aria-hidden="true">📄</span>
                 <div className="syllabus-file-info">
-                  <strong>Syllabus file</strong>
+                  <strong>
+                    {selectedSubject.syllabusFile ? 'Syllabus uploaded' : 'Syllabus file'}
+                  </strong>
                   {selectedSubject.syllabusFile ? (
-                    <a
-                      href={getSyllabusHref(selectedSubject.id, user.id)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {selectedSubject.syllabusName || 'Open syllabus'}
-                    </a>
+                    <>
+                      <a
+                        href={getSyllabusHref(selectedSubject.id, user.id)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Open {selectedSubject.syllabusName || 'syllabus'}
+                      </a>
+                      <a
+                        className="syllabus-download-link"
+                        href={getSyllabusDownloadHref(selectedSubject.id, user.id)}
+                      >
+                        Download original file
+                      </a>
+                    </>
                   ) : (
                     <p>No syllabus uploaded yet.</p>
                   )}
                 </div>
-                {!selectedSubject.syllabusFile && (
+                {selectedSubject.syllabusFile ? (
+                  <>
+                    <button
+                      className="primary-button"
+                      type="button"
+                      onClick={analyzeStoredSubjectSyllabus}
+                      disabled={isAnalyzingSyllabus || isUploading}
+                    >
+                      {isAnalyzingSyllabus ? 'Reading & adding topics…' : 'Read & add topics'}
+                    </button>
+                    <button
+                      className="quiet-action"
+                      type="button"
+                      onClick={() => selectedFileInputRef.current?.click()}
+                      disabled={isUploading || isAnalyzingSyllabus}
+                    >
+                      {isUploading ? 'Replacing…' : 'Replace syllabus'}
+                    </button>
+                    <input
+                      ref={selectedFileInputRef}
+                      type="file"
+                      accept={FILE_ACCEPT}
+                      onChange={handleSelectedFileChange}
+                      hidden
+                    />
+                  </>
+                ) : (
                   <>
                     <button
                       className="primary-button"
                       type="button"
                       onClick={() => selectedFileInputRef.current?.click()}
-                      disabled={isUploading}
+                      disabled={isUploading || isAnalyzingSyllabus}
                     >
-                      {isUploading ? 'Uploading…' : 'Upload syllabus'}
+                      {isAnalyzingSyllabus ? 'Reading syllabus…' : isUploading ? 'Uploading…' : 'Upload syllabus'}
                     </button>
                     <input
                       ref={selectedFileInputRef}
