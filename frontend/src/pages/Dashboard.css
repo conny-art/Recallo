@@ -557,6 +557,40 @@
   font-size: 17px;
 }
 
+.subject-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.subject-delete-button {
+  flex: 0 0 auto;
+  padding: 8px 13px;
+  border: 1px solid #e8c9c6;
+  border-radius: 18px;
+  background: #fff7f6;
+  color: #8d3932;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.subject-delete-button:hover {
+  background: #ffefed;
+}
+
+.subject-delete-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.subject-delete-button:focus-visible {
+  outline: 2px solid #b97f84;
+  outline-offset: 2px;
+}
+
 .section-divider {
   height: 1px;
   margin: 3px 0 16px;

@@ -39,6 +39,13 @@ export function createSubject(subject) {
   });
 }
 
+export function deleteSubject(subjectId, studentId) {
+  const query = new URLSearchParams({ studentId: String(studentId) });
+  return apiRequest(`/api/subjects/${encodeURIComponent(subjectId)}?${query}`, {
+    method: 'DELETE',
+  });
+}
+
 export function uploadSyllabus(subjectId, studentId, file) {
   const formData = new FormData();
   formData.append('file', file);

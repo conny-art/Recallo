@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../AuthContext';
 import {
   createSubject,
+  deleteSubject,
   getSyllabusHref,
   listSubjects,
   listTopics,
@@ -48,6 +49,7 @@ export default function SubjectsPage({ onStartQuiz, onDataChanged }) {
   const [formError, setFormError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isDeletingSubject, setIsDeletingSubject] = useState(false);
 
   useEffect(() => {
     if (!user?.id) return undefined;
@@ -193,6 +195,31 @@ export default function SubjectsPage({ onStartQuiz, onDataChanged }) {
     }
   }
 
+  async function handleDeleteSelectedSubject() {
+    if (!selectedSubject || !user?.id || isDeletingSubject) return;
+    const confirmed = window.confirm(
+      `Delete "${selectedSubject.subjectName}"? Its topics, materials, assessments, quiz results, progress, and syllabus will also be deleted. This cannot be undone.`,
+    );
+    if (!confirmed) return;
+
+    setIsDeletingSubject(true);
+    setSubjectError('');
+    setNotice('');
+    try {
+      await deleteSubject(selectedSubject.id, user.id);
+      const remainingSubjects = subjects.filter((subject) => subject.id !== selectedSubject.id);
+      setSubjects(remainingSubjects);
+      setSelectedSubjectId(remainingSubjects[0]?.id ?? null);
+      setTopicResult({ subjectId: null, items: [], error: '' });
+      setNotice(`Deleted "${selectedSubject.subjectName}".`);
+      onDataChanged?.();
+    } catch (error) {
+      setSubjectError(`Could not delete the subject: ${error.message}`);
+    } finally {
+      setIsDeletingSubject(false);
+    }
+  }
+
   return (
     <>
       <DashboardPageHeading
@@ -325,9 +352,19 @@ export default function SubjectsPage({ onStartQuiz, onDataChanged }) {
                     {selectedSubject.description || 'No description added.'}
                   </p>
                 </div>
-                <button className="primary-button" type="button" onClick={() => onStartQuiz?.()}>
-                  Start Quiz →
-                </button>
+                <div className="subject-detail-actions">
+                  <button className="primary-button" type="button" onClick={() => onStartQuiz?.()}>
+                    Start Quiz →
+                  </button>
+                  <button
+                    className="subject-delete-button"
+                    type="button"
+                    onClick={handleDeleteSelectedSubject}
+                    disabled={isDeletingSubject}
+                  >
+                    {isDeletingSubject ? 'Deleting…' : 'Delete subject'}
+                  </button>
+                </div>
               </div>
               <div className="section-divider" />
               <div className="syllabus-detail">
