@@ -28,6 +28,7 @@ export default function AssessmentsPage({
   const [description, setDescription] = useState('');
   const [questions, setQuestions] = useState([createEmptyQuestion()]);
   const [isSaving, setIsSaving] = useState(false);
+  const [generatingId, setGeneratingId] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -59,6 +60,33 @@ export default function AssessmentsPage({
 
   function removeQuestionDraft(index) {
     setQuestions((current) => (current.length > 1 ? current.filter((_, idx) => idx !== index) : current));
+  }
+
+  async function handleGenerateFromSyllabus(assessmentId) {
+    if (!user?.id) {
+      setError('Sign in before generating questions.');
+      return;
+    }
+    setGeneratingId(assessmentId);
+    setError('');
+    setNotice('');
+    try {
+      const res = await fetch(
+        `${API_URL}/api/assessments/${assessmentId}/generate-from-syllabus?studentId=${user.id}&count=5`,
+        { method: 'POST' },
+      );
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || `Could not generate questions (HTTP ${res.status})`);
+      }
+      const generated = await res.json();
+      setNotice(`Generated ${generated.length} questions from your syllabus.`);
+      onDataChanged?.();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setGeneratingId(null);
+    }
   }
 
   async function handleCreateAssessment(event) {
@@ -368,26 +396,39 @@ export default function AssessmentsPage({
           </div>
         ) : (
           <div className="assessment-list">
-            {assessments.map((assessment) => (
-              <article className="assessment-item" key={assessment.id ?? assessment.title}>
-                <span className="assessment-icon" aria-hidden="true">✎</span>
-                <div className="assessment-info">
-                  <h3>{assessment.title}</h3>
-                  <p>{assessment.subject} <span aria-hidden="true">·</span> {assessment.topic}</p>
-                  <span className="assessment-meta">
-                    {assessment.questions} questions <span aria-hidden="true">·</span>{' '}
-                    {assessment.score != null ? `Best score ${assessment.score}%` : 'Not attempted yet'}
-                  </span>
-                </div>
-                <button
-                  className="primary-button"
-                  type="button"
-                  onClick={() => onStartQuiz(assessment.id)}
-                >
-                  Start →
-                </button>
-              </article>
-            ))}
+            {assessments.map((assessment) => {
+              const isGeneratingThis = generatingId === assessment.id;
+              return (
+                <article className="assessment-item" key={assessment.id ?? assessment.title}>
+                  <span className="assessment-icon" aria-hidden="true">✎</span>
+                  <div className="assessment-info">
+                    <h3>{assessment.title}</h3>
+                    <p>{assessment.subject} <span aria-hidden="true">·</span> {assessment.topic}</p>
+                    <span className="assessment-meta">
+                      {assessment.questions} questions <span aria-hidden="true">·</span>{' '}
+                      {assessment.score != null ? `Best score ${assessment.score}%` : 'Not attempted yet'}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button
+                      className="topic-edit-button"
+                      type="button"
+                      disabled={isSaving || isGeneratingThis}
+                      onClick={() => handleGenerateFromSyllabus(assessment.id)}
+                    >
+                      {isGeneratingThis ? 'Generating…' : 'Generate from syllabus'}
+                    </button>
+                    <button
+                      className="primary-button"
+                      type="button"
+                      onClick={() => onStartQuiz(assessment.id)}
+                    >
+                      Start →
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </section>
