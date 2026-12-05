@@ -3,6 +3,7 @@ import { useAuth } from '../AuthContext';
 import {
   createSubject,
   deleteSubject,
+  generateSubjectQuiz,
   getSyllabusHref,
   listSubjects,
   listTopics,
@@ -32,7 +33,7 @@ function validateFile(file) {
   return '';
 }
 
-export default function SubjectsPage({ onStartQuiz, onDataChanged }) {
+export default function SubjectsPage({ assessments = [], onStartQuiz, onDataChanged }) {
   const { user } = useAuth();
   const newFileInputRef = useRef(null);
   const selectedFileInputRef = useRef(null);
@@ -50,6 +51,7 @@ export default function SubjectsPage({ onStartQuiz, onDataChanged }) {
   const [isSaving, setIsSaving] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isDeletingSubject, setIsDeletingSubject] = useState(false);
+  const [isStartingQuiz, setIsStartingQuiz] = useState(false);
 
   useEffect(() => {
     if (!user?.id) return undefined;
@@ -152,8 +154,14 @@ export default function SubjectsPage({ onStartQuiz, onDataChanged }) {
           setSubjects((current) => current.map((subject) => (
             subject.id === updated.id ? updated : subject
           )));
-          onDataChanged?.();
-          setNotice(`Subject added and ${updated.syllabusName} uploaded.`);
+          const refreshedTopics = await listTopics(updated.id).catch(() => []);
+          setTopicResult({ subjectId: updated.id, items: refreshedTopics, error: '' });
+          await onDataChanged?.();
+          setNotice(
+            refreshedTopics.length > 0
+              ? `Subject added, ${updated.syllabusName} uploaded, and quiz generated.`
+              : `Subject added and ${updated.syllabusName} uploaded.`,
+          );
         } catch (error) {
           setSubjectError(`Subject added, but the syllabus upload failed: ${error.message}`);
         }
@@ -186,12 +194,49 @@ export default function SubjectsPage({ onStartQuiz, onDataChanged }) {
       setSubjects((current) => current.map((subject) => (
         subject.id === updated.id ? updated : subject
       )));
-      onDataChanged?.();
-      setNotice(`${updated.syllabusName} uploaded.`);
+      const refreshedTopics = await listTopics(updated.id).catch(() => []);
+      setTopicResult({ subjectId: updated.id, items: refreshedTopics, error: '' });
+      await onDataChanged?.();
+      setNotice(
+        refreshedTopics.length > 0
+          ? `${updated.syllabusName} uploaded and quiz generated.`
+          : `${updated.syllabusName} uploaded.`,
+      );
     } catch (error) {
       setSubjectError(error.message);
     } finally {
       setIsUploading(false);
+    }
+  }
+
+  async function handleStartSubjectQuiz() {
+    if (!selectedSubject || !user?.id || isStartingQuiz) return;
+
+    const existing = assessments.find(
+      (a) => String(a.subjectId) === String(selectedSubject.id) && (a.questions ?? 0) > 0,
+    );
+    if (existing) {
+      onStartQuiz?.(existing.id);
+      return;
+    }
+
+    setIsStartingQuiz(true);
+    setSubjectError('');
+    setNotice('');
+    try {
+      const result = await generateSubjectQuiz(selectedSubject.id, user.id);
+      const refreshedTopics = await listTopics(selectedSubject.id).catch(() => []);
+      setTopicResult({ subjectId: selectedSubject.id, items: refreshedTopics, error: '' });
+      await onDataChanged?.();
+      if (result?.assessment?.id) {
+        onStartQuiz?.(result.assessment.id);
+      } else {
+        setSubjectError('Could not prepare a quiz for this subject.');
+      }
+    } catch (error) {
+      setSubjectError(error.message);
+    } finally {
+      setIsStartingQuiz(false);
     }
   }
 
@@ -353,8 +398,13 @@ export default function SubjectsPage({ onStartQuiz, onDataChanged }) {
                   </p>
                 </div>
                 <div className="subject-detail-actions">
-                  <button className="primary-button" type="button" onClick={() => onStartQuiz?.()}>
-                    Start Quiz →
+                  <button
+                    className="primary-button"
+                    type="button"
+                    onClick={handleStartSubjectQuiz}
+                    disabled={isStartingQuiz}
+                  >
+                    {isStartingQuiz ? 'Preparing quiz…' : 'Start Quiz →'}
                   </button>
                   <button
                     className="subject-delete-button"

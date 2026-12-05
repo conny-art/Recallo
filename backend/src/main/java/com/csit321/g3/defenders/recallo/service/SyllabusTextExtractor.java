@@ -55,6 +55,16 @@ public class SyllabusTextExtractor {
             "(?i).*(course outline|course content|course schedule|weekly schedule|learning units|course topics|coverage|content\\s+teaching\\s+learning).*");
 
     public SyllabusAnalysis analyze(MultipartFile file) {
+        SyllabusDetails details = extractDetails(file);
+        return toAnalysis(details);
+    }
+
+    public SyllabusAnalysis analyze(String fileName, byte[] contents) {
+        SyllabusDetails details = extractDetails(fileName, contents);
+        return toAnalysis(details);
+    }
+
+    public SyllabusDetails extractDetails(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new ResponseStatusException(BAD_REQUEST, "Choose a non-empty syllabus file");
         }
@@ -71,7 +81,7 @@ public class SyllabusTextExtractor {
         }
     }
 
-    public SyllabusAnalysis analyze(String fileName, byte[] contents) {
+    public SyllabusDetails extractDetails(String fileName, byte[] contents) {
         if (contents == null || contents.length == 0) {
             throw new ResponseStatusException(BAD_REQUEST, "Choose a non-empty syllabus file");
         }
@@ -88,13 +98,19 @@ public class SyllabusTextExtractor {
         }
     }
 
-    private static SyllabusAnalysis extractText(InputStream input) throws IOException, TikaException, SAXException {
+    private static SyllabusAnalysis toAnalysis(SyllabusDetails details) {
+        String fullText = details.fullText();
+        String preview = fullText.substring(0, Math.min(fullText.length(), MAX_PREVIEW_CHARACTERS));
+        return new SyllabusAnalysis(details.suggestedTopics(), preview, details.textExtracted());
+    }
+
+    private static SyllabusDetails extractText(InputStream input) throws IOException, TikaException, SAXException {
         BodyContentHandler handler = new BodyContentHandler(MAX_EXTRACTED_CHARACTERS);
         new AutoDetectParser().parse(input, handler, new Metadata(), new ParseContext());
         String extractedText = handler.toString().replace('\u0000', ' ').trim();
         List<String> suggestedTopics = suggestTopics(extractedText);
-        String preview = extractedText.substring(0, Math.min(extractedText.length(), MAX_PREVIEW_CHARACTERS));
-        return new SyllabusAnalysis(suggestedTopics, preview, !extractedText.isBlank());
+        Map<String, List<String>> topicDetails = extractTopicDetails(extractedText, suggestedTopics);
+        return new SyllabusDetails(suggestedTopics, extractedText, topicDetails, !extractedText.isBlank());
     }
 
     private static void validateFile(String fileName, long fileSize) {
@@ -207,6 +223,92 @@ public class SyllabusTextExtractor {
         return key;
     }
 
+    private static Map<String, List<String>> extractTopicDetails(
+            String extractedText,
+            List<String> suggestedTopics) {
+        Map<String, List<String>> detailsByTopic = new LinkedHashMap<>();
+        if (suggestedTopics.isEmpty() || extractedText.isBlank()) {
+            return detailsByTopic;
+        }
+        for (String topic : suggestedTopics) {
+            detailsByTopic.put(topic, new ArrayList<>());
+        }
+
+        String currentTopic = null;
+        for (String rawLine : extractedText.split("\\R")) {
+            String line = rawLine.replaceAll("\\s+", " ").trim();
+            if (line.isBlank() || CONTENT_TABLE_END.matcher(line).matches()) {
+                if (CONTENT_TABLE_END.matcher(line).matches()) {
+                    currentTopic = null;
+                }
+                continue;
+            }
+            if (CONTENT_TABLE_HEADER.matcher(line).matches()) {
+                continue;
+            }
+
+            String matchedTopic = findMatchedTopic(line, suggestedTopics);
+            if (matchedTopic != null) {
+                currentTopic = matchedTopic;
+                continue;
+            }
+
+            if (currentTopic == null) {
+                continue;
+            }
+
+            if (LEARNING_OUTCOME.matcher(line).matches()) {
+                continue;
+            }
+
+            String cleanedDetail = cleanDetailLine(line);
+            if (cleanedDetail != null && !cleanedDetail.equalsIgnoreCase(currentTopic)) {
+                List<String> list = detailsByTopic.get(currentTopic);
+                if (list != null && !list.contains(cleanedDetail) && list.size() < 8) {
+                    list.add(cleanedDetail);
+                }
+            }
+        }
+        return detailsByTopic;
+    }
+
+    private static String findMatchedTopic(String line, List<String> suggestedTopics) {
+        String normalizedLine = line.toLowerCase(Locale.ROOT);
+        for (String topic : suggestedTopics) {
+            String normalizedTopic = topic.toLowerCase(Locale.ROOT);
+            if (normalizedLine.equals(normalizedTopic) || normalizedLine.endsWith(normalizedTopic)) {
+                return topic;
+            }
+            if (normalizedTopic.length() >= 10 && normalizedLine.contains(normalizedTopic)) {
+                return topic;
+            }
+        }
+        return null;
+    }
+
+    private static String cleanDetailLine(String line) {
+        String stripped = line
+                .replaceFirst("^\\d{1,2}(?:\\.\\d+)+\\s+", "")
+                .replaceFirst("^[-*•]\\s+", "")
+                .replaceAll("\\)(?=\\p{L})", ") ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (stripped.length() < 6 || stripped.length() > 180) {
+            return null;
+        }
+        if (stripped.matches("^[\\d\\s.?]+$")) {
+            return null;
+        }
+        return stripped;
+    }
+
     public record SyllabusAnalysis(List<String> suggestedTopics, String textPreview, boolean textExtracted) {
+    }
+
+    public record SyllabusDetails(
+            List<String> suggestedTopics,
+            String fullText,
+            Map<String, List<String>> topicDetails,
+            boolean textExtracted) {
     }
 }

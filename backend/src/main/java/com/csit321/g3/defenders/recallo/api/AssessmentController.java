@@ -18,7 +18,7 @@ import java.util.List;
 
 @CrossOrigin(origins = {"http://localhost:5173", "http://127.0.0.1:5173"})
 @RestController
-@RequestMapping("/api/assessments/{assessmentId}")
+@RequestMapping("/api/assessments")
 public class AssessmentController extends CrudController<Assessment> {
 
     private final QuizService quizService;
@@ -33,19 +33,19 @@ public class AssessmentController extends CrudController<Assessment> {
         this.quizGenerator = quizGenerator;
     }
 
-    @GetMapping("/questions")
+    @GetMapping("/{assessmentId}/questions")
     public List<QuizService.QuizQuestionView> getQuestions(@PathVariable Long assessmentId) {
         return quizService.getQuizQuestions(assessmentId);
     }
 
-    @PostMapping("/submit")
+    @PostMapping("/{assessmentId}/submit")
     public QuizService.SubmitQuizResponse submitQuiz(
             @PathVariable Long assessmentId,
             @RequestBody QuizService.SubmitQuizRequest request) {
         return quizService.submitQuiz(assessmentId, request);
     }
 
-    @PostMapping("/generate-from-syllabus")
+    @PostMapping("/{assessmentId}/generate-from-syllabus")
     public List<Question> generateFromSyllabus(
             @PathVariable Long assessmentId,
             @RequestParam(required = false) Long studentId,

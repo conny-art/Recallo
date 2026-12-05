@@ -109,6 +109,7 @@ export default function Dashboard() {
           const topic = myTopicMap.get(a.topicId);
           return {
             ...a,
+            subjectId: topic?.subjectId ?? null,
             subject: topic?.subject || 'Subject',
             topic: topic?.title || 'Topic',
             questions: questionCountByAssessment[a.id] || 0,
@@ -126,7 +127,13 @@ export default function Dashboard() {
   }, [studentId]);
 
   useEffect(() => {
-    loadDashboardData();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) loadDashboardData();
+    });
+    return () => {
+      active = false;
+    };
   }, [loadDashboardData]);
 
   const onNavigate = (page) => setActivePage(page);
@@ -141,11 +148,18 @@ export default function Dashboard() {
   let pageContent;
   switch (activePage) {
     case 'Subjects':
-      pageContent = <SubjectsPage onStartQuiz={handleStartQuiz} onDataChanged={loadDashboardData} />;
+      pageContent = (
+        <SubjectsPage
+          assessments={assessments}
+          onStartQuiz={handleStartQuiz}
+          onDataChanged={loadDashboardData}
+        />
+      );
       break;
     case 'Assessments':
       pageContent = (
         <AssessmentsPage
+          subjects={subjects}
           assessments={assessments}
           topics={topics}
           onStartQuiz={handleStartQuiz}
@@ -153,7 +167,6 @@ export default function Dashboard() {
           onDataChanged={loadDashboardData}
         />
       );
-      break;
       break;
     case 'Topics':
       pageContent = (

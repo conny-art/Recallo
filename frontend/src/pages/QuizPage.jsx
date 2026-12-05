@@ -20,36 +20,27 @@ export default function QuizPage({
   const { user } = useAuth();
   const studentId = user?.id;
 
-  const [assessmentId, setAssessmentId] = useState(selectedAssessmentId || assessments[0]?.id || '');
-  const [questions, setQuestions] = useState([]);
+  const [localAssessmentId, setLocalAssessmentId] = useState(
+    selectedAssessmentId || assessments[0]?.id || '',
+  );
+  const [questionLoad, setQuestionLoad] = useState({ forId: null, items: [], error: '' });
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState({});
   const [submissionResult, setSubmissionResult] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
+
+  const assessmentId = selectedAssessmentId || (
+    assessments.some((a) => String(a.id) === String(localAssessmentId))
+      ? localAssessmentId
+      : assessments[0]?.id || ''
+  );
 
   useEffect(() => {
-    if (selectedAssessmentId) {
-      setAssessmentId(selectedAssessmentId);
-    } else if (!assessmentId && assessments.length > 0) {
-      setAssessmentId(assessments[0].id);
-    }
-  }, [selectedAssessmentId, assessments]);
-
-  useEffect(() => {
-    if (!assessmentId) {
-      setQuestions([]);
-      return;
-    }
+    if (!assessmentId) return undefined;
 
     let cancelled = false;
-    setLoading(true);
-    setError('');
-    setSubmissionResult(null);
-    setSelectedAnswers({});
-    setCurrentIndex(0);
-
     fetch(`${API_URL}/api/assessments/${assessmentId}/questions`)
       .then(async (res) => {
         if (!res.ok) throw new Error(`Could not load questions (HTTP ${res.status})`);
@@ -57,14 +48,16 @@ export default function QuizPage({
       })
       .then((data) => {
         if (!cancelled) {
-          setQuestions(Array.isArray(data) ? data : []);
-          setLoading(false);
+          setQuestionLoad({
+            forId: assessmentId,
+            items: Array.isArray(data) ? data : [],
+            error: '',
+          });
         }
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err.message);
-          setLoading(false);
+          setQuestionLoad({ forId: assessmentId, items: [], error: err.message });
         }
       });
 
@@ -73,7 +66,24 @@ export default function QuizPage({
     };
   }, [assessmentId]);
 
+  const loading = Boolean(assessmentId) && String(questionLoad.forId) !== String(assessmentId);
+  const questions = String(questionLoad.forId) === String(assessmentId) ? questionLoad.items : [];
+  const loadError = String(questionLoad.forId) === String(assessmentId) ? questionLoad.error : '';
+  const error = actionError || loadError;
+  const activeSubmission = String(submissionResult?.assessmentId) === String(assessmentId)
+    ? submissionResult
+    : null;
+
   const activeAssessment = assessments.find((a) => String(a.id) === String(assessmentId));
+
+  const formatAssessmentLabel = (a) => {
+    if (!a) return 'Practice Quiz';
+    if (!a.subject) return a.title;
+    if (a.title?.toLowerCase().startsWith(a.subject.toLowerCase())) {
+      return a.title;
+    }
+    return `${a.subject} — ${a.title}`;
+  };
 
   if (assessments.length === 0) {
     return (
@@ -81,19 +91,19 @@ export default function QuizPage({
         <DashboardPageHeading
           eyebrow="PRACTICE A TOPIC"
           title="Quiz"
-          description="Test your recall with multiple-choice questions."
+          description="Test your recall with auto-generated multiple-choice questions."
         />
         <section className="content-card home-focus">
           <div>
-            <p className="eyebrow">NO QUIZZES AVAILABLE</p>
-            <h2>Create an assessment first</h2>
+            <p className="eyebrow">NO QUIZZES GENERATED YET</p>
+            <h2>Upload a syllabus to generate your quiz</h2>
             <p className="page-description">
-              Once an assessment and its questions are added to a topic, you can practice them here.
+              Once you add a subject and upload its syllabus, Recallo automatically generates a quiz for you.
             </p>
           </div>
           {onNavigate && (
-            <button className="primary-button" type="button" onClick={() => onNavigate('Assessments')}>
-              Go to Assessments →
+            <button className="primary-button" type="button" onClick={() => onNavigate('Subjects')}>
+              Go to Subjects →
             </button>
           )}
         </section>
@@ -101,18 +111,47 @@ export default function QuizPage({
     );
   }
 
+  const handleGenerateQuestions = async () => {
+    if (!assessmentId || !studentId || generating) return;
+    setGenerating(true);
+    setActionError('');
+    try {
+      const res = await fetch(
+        `${API_URL}/api/assessments/${assessmentId}/generate-from-syllabus?studentId=${studentId}&count=5`,
+        { method: 'POST' },
+      );
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || `Could not generate questions (HTTP ${res.status})`);
+      }
+      const generated = await res.json();
+      setQuestionLoad({
+        forId: assessmentId,
+        items: Array.isArray(generated) ? generated : [],
+        error: '',
+      });
+      setCurrentIndex(0);
+      setSelectedAnswers({});
+      if (onQuizSubmitted) onQuizSubmitted();
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
   const handleChooseOption = (questionId, key) => {
-    if (submissionResult) return;
+    if (activeSubmission) return;
     setSelectedAnswers((prev) => ({ ...prev, [questionId]: key }));
   };
 
   const handleSubmitQuiz = async () => {
     if (!studentId) {
-      setError('You must be logged in to submit a quiz.');
+      setActionError('You must be logged in to submit a quiz.');
       return;
     }
     setSubmitting(true);
-    setError('');
+    setActionError('');
     try {
       const payload = {
         studentId,
@@ -131,7 +170,7 @@ export default function QuizPage({
       setSubmissionResult(data);
       if (onQuizSubmitted) onQuizSubmitted(data);
     } catch (err) {
-      setError(err.message);
+      setActionError(err.message);
     } finally {
       setSubmitting(false);
     }
@@ -141,12 +180,12 @@ export default function QuizPage({
     setSubmissionResult(null);
     setSelectedAnswers({});
     setCurrentIndex(0);
-    setError('');
+    setActionError('');
   };
 
-  if (submissionResult) {
-    const scorePct = Math.round(submissionResult.scorePercentage ?? 0);
-    const masteryPct = Math.round(submissionResult.topicMasteryScore ?? 0);
+  if (activeSubmission) {
+    const scorePct = Math.round(activeSubmission.scorePercentage ?? 0);
+    const masteryPct = Math.round(activeSubmission.topicMasteryScore ?? 0);
 
     return (
       <>
@@ -164,7 +203,7 @@ export default function QuizPage({
               <strong>{scorePct}%</strong>
             </div>
             <span className="summary-detail">
-              {submissionResult.correctCount} of {submissionResult.totalItems} correct
+              {activeSubmission.correctCount} of {activeSubmission.totalItems} correct
             </span>
           </article>
           <article className="summary-card">
@@ -173,7 +212,7 @@ export default function QuizPage({
               <p>Topic mastery</p>
               <strong>{masteryPct}%</strong>
             </div>
-            <span className="summary-detail">{submissionResult.topicStatus?.replace('_', ' ')}</span>
+            <span className="summary-detail">{activeSubmission.topicStatus?.replace('_', ' ')}</span>
           </article>
         </section>
 
@@ -196,7 +235,7 @@ export default function QuizPage({
           </div>
 
           <div className="topic-list">
-            {submissionResult.breakdown.map((item, idx) => (
+            {activeSubmission.breakdown.map((item, idx) => (
               <div key={item.questionId} style={{ padding: '1rem 0', borderBottom: '1px solid #eee' }}>
                 <div className="topic-title-row">
                   <h3 className="question-title" style={{ margin: 0 }}>
@@ -260,23 +299,27 @@ export default function QuizPage({
             <p className="eyebrow">ASSESSMENT</p>
             {assessments.length > 1 ? (
               <select
+                className="quiz-assessment-select"
                 value={assessmentId}
                 onChange={(e) => {
                   const nextId = e.target.value;
-                  setAssessmentId(nextId);
+                  setLocalAssessmentId(nextId);
+                  setCurrentIndex(0);
+                  setSelectedAnswers({});
+                  setSubmissionResult(null);
+                  setActionError('');
                   if (onSelectAssessment) onSelectAssessment(Number(nextId));
                 }}
                 aria-label="Choose assessment"
-                style={{ fontSize: '1.1rem', fontWeight: 600, padding: '0.35rem 0.6rem', borderRadius: '8px' }}
               >
                 {assessments.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.title}
+                    {formatAssessmentLabel(a)}
                   </option>
                 ))}
               </select>
             ) : (
-              <h2>{activeAssessment?.title || 'Practice Quiz'}</h2>
+              <h2>{formatAssessmentLabel(activeAssessment)}</h2>
             )}
           </div>
           {questions.length > 0 && (
@@ -295,7 +338,17 @@ export default function QuizPage({
         {loading ? (
           <p className="page-description">Loading questions...</p>
         ) : questions.length === 0 ? (
-          <p className="page-description">No questions have been added to this assessment yet.</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', alignItems: 'flex-start' }}>
+            <p className="page-description">No questions have been generated for this quiz yet.</p>
+            <button
+              type="button"
+              className="primary-button"
+              disabled={generating || !studentId}
+              onClick={handleGenerateQuestions}
+            >
+              {generating ? 'Generating questions…' : 'Generate questions from syllabus'}
+            </button>
+          </div>
         ) : (
           <>
             <h3 className="question-title">{currentQuestion.questionText}</h3>

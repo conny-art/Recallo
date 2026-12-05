@@ -4,6 +4,7 @@ import com.csit321.g3.defenders.recallo.model.Subject;
 import com.csit321.g3.defenders.recallo.model.Topic;
 import com.csit321.g3.defenders.recallo.repository.SubjectRepository;
 import com.csit321.g3.defenders.recallo.repository.TopicRepository;
+import com.csit321.g3.defenders.recallo.service.QuizGenerator;
 import com.csit321.g3.defenders.recallo.service.SupabaseStorageService;
 import com.csit321.g3.defenders.recallo.service.SyllabusTextExtractor;
 import jakarta.persistence.EntityManager;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -43,6 +45,7 @@ public class SubjectController extends CrudController<Subject> {
     private final SupabaseStorageService storageService;
     private final SyllabusTextExtractor textExtractor;
     private final TopicRepository topicRepository;
+    private final QuizGenerator quizGenerator;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -51,12 +54,14 @@ public class SubjectController extends CrudController<Subject> {
             SubjectRepository repository,
             SupabaseStorageService storageService,
             SyllabusTextExtractor textExtractor,
-            TopicRepository topicRepository) {
+            TopicRepository topicRepository,
+            QuizGenerator quizGenerator) {
         super(repository);
         this.repository = repository;
         this.storageService = storageService;
         this.textExtractor = textExtractor;
         this.topicRepository = topicRepository;
+        this.quizGenerator = quizGenerator;
     }
 
     @Override
@@ -126,10 +131,34 @@ public class SubjectController extends CrudController<Subject> {
             @RequestParam Long studentId,
             @RequestPart("file") MultipartFile file) {
         Subject subject = findOwnedSubject(subjectId, studentId);
+        byte[] fileBytes = readBytesSafely(file);
         SupabaseStorageService.StoredFile stored = storageService.uploadSyllabus(studentId, subjectId, file);
         subject.setSyllabusFile(stored.objectPath());
         subject.setSyllabusName(stored.fileName());
-        return repository.save(subject);
+        Subject saved = repository.save(subject);
+        if (fileBytes.length > 0) {
+            quizGenerator.tryAutoGenerateOnSyllabusUpload(saved, stored.fileName(), fileBytes);
+        }
+        return saved;
+    }
+
+    @PostMapping("/{subjectId}/generate-quiz")
+    public QuizGenerator.GeneratedQuizResult generateQuiz(
+            @PathVariable Long subjectId,
+            @RequestParam(required = false) Long studentId,
+            @RequestParam(defaultValue = "5") int count) {
+        return quizGenerator.generateQuizForSubject(subjectId, studentId, count);
+    }
+
+    private static byte[] readBytesSafely(MultipartFile file) {
+        if (file == null) {
+            return new byte[0];
+        }
+        try {
+            return file.getBytes();
+        } catch (IOException ignored) {
+            return new byte[0];
+        }
     }
 
     @PostMapping(value = "/{subjectId}/syllabus/analyze", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

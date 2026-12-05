@@ -14,8 +14,12 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
@@ -24,6 +28,23 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 @Service
 public class QuizGenerator {
     private static final List<String> LETTERS = List.of("A", "B", "C", "D");
+    private static final int MAX_OPTION_LENGTH = 220;
+    private static final List<String> OUT_OF_SCOPE_BANK = List.of(
+            "Macroeconomic Monetary Policy",
+            "Organic Chemistry Nomenclature",
+            "Renaissance Art History",
+            "Thermodynamics and Entropy",
+            "Constitutional Law Foundations",
+            "Cellular Respiration Pathways",
+            "Quantum Mechanics Wave Functions",
+            "Ancient Mediterranean Civilizations",
+            "Linear Differential Equations",
+            "Financial Accounting Ledgers",
+            "Evolutionary Genetics and Speciation",
+            "Sociological Research Methods",
+            "Environmental Ecology and Biomes",
+            "Classical Literary Criticism"
+    );
 
     private final SubjectRepository subjectRepository;
     private final TopicRepository topicRepository;
@@ -47,9 +68,13 @@ public class QuizGenerator {
         this.textExtractor = textExtractor;
     }
 
+    public record GeneratedQuizResult(Assessment assessment, List<Question> questions) {}
+
+    private record QuestionBlueprint(String prompt, String correctText, List<String> distractors) {}
+
     @Transactional
     public List<Question> generateFromSyllabus(Long assessmentId, Long studentId, int requestedCount) {
-        int count = Math.max(1, Math.min(requestedCount, 20));
+        int count = clampCount(requestedCount);
 
         Assessment assessment = assessmentRepository.findById(assessmentId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Assessment not found"));
@@ -61,90 +86,410 @@ public class QuizGenerator {
                 .filter(s -> studentId == null || studentId.equals(s.getStudentId()))
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Subject not found"));
 
-        if (subject.getSyllabusFile() == null || subject.getSyllabusFile().isBlank()) {
-            throw new ResponseStatusException(BAD_REQUEST, "No syllabus has been uploaded for this subject");
+        List<Topic> subjectTopics = topicRepository.findBySubjectIdOrderByTopicOrderAsc(subject.getId());
+        if (subject.getSyllabusFile() != null && !subject.getSyllabusFile().isBlank()) {
+            byte[] contents = storageService.downloadFile(subject.getSyllabusFile());
+            SyllabusTextExtractor.SyllabusDetails details =
+                    textExtractor.extractDetails(subject.getSyllabusName(), contents);
+            if (!details.textExtracted()) {
+                throw new ResponseStatusException(
+                        BAD_REQUEST,
+                        "Could not extract readable text from this syllabus. Upload a text-based PDF, DOCX, DOC, or TXT syllabus.");
+            }
+            return createAndSaveQuestions(assessment, subject, subjectTopics, details, count);
         }
 
-        byte[] contents = storageService.downloadFile(subject.getSyllabusFile());
-        SyllabusTextExtractor.SyllabusAnalysis analysis =
-                textExtractor.analyze(subject.getSyllabusName(), contents);
+        if (subjectTopics.size() >= 2) {
+            return createAndSaveTopicQuestions(assessment, subject, subjectTopics, count);
+        }
 
-        List<String> pool = buildOptionPool(analysis, subject, topic);
-        if (pool.size() < 4) {
+        throw new ResponseStatusException(BAD_REQUEST, "No syllabus has been uploaded for this subject");
+    }
+
+    @Transactional
+    public Optional<GeneratedQuizResult> tryAutoGenerateOnSyllabusUpload(
+            Subject subject,
+            String fileName,
+            byte[] fileBytes) {
+        Optional<GeneratedQuizResult> existing = findExistingQuizForSubject(subject.getId());
+        if (existing.isPresent()) {
+            return existing;
+        }
+
+        try {
+            SyllabusTextExtractor.SyllabusDetails details = textExtractor.extractDetails(fileName, fileBytes);
+            if (!details.textExtracted()) {
+                return Optional.empty();
+            }
+            List<Topic> topics = ensureTopicsExist(subject, details.suggestedTopics());
+            if (topics.isEmpty()) {
+                return Optional.empty();
+            }
+            Assessment assessment = findOrCreateSubjectAssessment(subject, topics.get(0));
+            List<Question> questions = createAndSaveQuestions(assessment, subject, topics, details, 5);
+            return Optional.of(new GeneratedQuizResult(assessment, questions));
+        } catch (RuntimeException ignored) {
+            // Syllabus upload should still succeed even if a file (e.g. scanned PDF) cannot be auto-parsed.
+            return Optional.empty();
+        }
+    }
+
+    @Transactional
+    public GeneratedQuizResult generateQuizForSubject(Long subjectId, Long studentId, int requestedCount) {
+        int count = clampCount(requestedCount);
+        Subject subject = subjectRepository.findById(subjectId)
+                .filter(s -> studentId == null || studentId.equals(s.getStudentId()))
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Subject not found"));
+
+        Optional<GeneratedQuizResult> existing = findExistingQuizForSubject(subjectId);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+
+        List<Topic> existingTopics = topicRepository.findBySubjectIdOrderByTopicOrderAsc(subjectId);
+        if (subject.getSyllabusFile() != null && !subject.getSyllabusFile().isBlank()) {
+            byte[] contents = storageService.downloadFile(subject.getSyllabusFile());
+            SyllabusTextExtractor.SyllabusDetails details =
+                    textExtractor.extractDetails(subject.getSyllabusName(), contents);
+            if (!details.textExtracted()) {
+                throw new ResponseStatusException(
+                        BAD_REQUEST,
+                        "Could not extract readable text from this syllabus. Upload a text-based PDF, DOCX, DOC, or TXT syllabus.");
+            }
+            List<Topic> topics = ensureTopicsExist(subject, details.suggestedTopics());
+            Assessment assessment = findOrCreateSubjectAssessment(subject, topics.get(0));
+            List<Question> questions = createAndSaveQuestions(assessment, subject, topics, details, count);
+            return new GeneratedQuizResult(assessment, questions);
+        }
+
+        if (existingTopics.size() >= 2) {
+            Assessment assessment = findOrCreateSubjectAssessment(subject, existingTopics.get(0));
+            List<Question> questions = createAndSaveTopicQuestions(assessment, subject, existingTopics, count);
+            return new GeneratedQuizResult(assessment, questions);
+        }
+
+        throw new ResponseStatusException(
+                BAD_REQUEST,
+                "Upload a syllabus for this subject first so Recallo can automatically generate a quiz.");
+    }
+
+    private Optional<GeneratedQuizResult> findExistingQuizForSubject(Long subjectId) {
+        List<Topic> topics = topicRepository.findBySubjectIdOrderByTopicOrderAsc(subjectId);
+        for (Topic topic : topics) {
+            List<Assessment> assessments = assessmentRepository.findByTopicId(topic.getId());
+            for (Assessment assessment : assessments) {
+                List<Question> questions = questionRepository.findByAssessmentIdOrderByIdAsc(assessment.getId());
+                if (!questions.isEmpty()) {
+                    return Optional.of(new GeneratedQuizResult(assessment, questions));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private List<Topic> ensureTopicsExist(Subject subject, List<String> suggestedTopics) {
+        List<Topic> existing = topicRepository.findBySubjectIdOrderByTopicOrderAsc(subject.getId());
+        if (!existing.isEmpty()) {
+            return existing;
+        }
+
+        List<String> namesToCreate = new ArrayList<>();
+        if (suggestedTopics != null) {
+            for (String candidate : suggestedTopics) {
+                String trimmed = candidate == null ? "" : candidate.trim();
+                if (!trimmed.isBlank() && namesToCreate.stream().noneMatch(n -> n.equalsIgnoreCase(trimmed))) {
+                    namesToCreate.add(trimmed);
+                }
+            }
+        }
+        if (namesToCreate.isEmpty()) {
+            namesToCreate.add(subject.getSubjectName() + " Overview");
+        }
+
+        List<Topic> created = new ArrayList<>();
+        int order = 1;
+        for (String name : namesToCreate) {
+            Topic topic = new Topic();
+            topic.setSubjectId(subject.getId());
+            topic.setTopicName(truncate(name, 255));
+            topic.setTopicOrder(order++);
+            created.add(topic);
+        }
+        return topicRepository.saveAll(created);
+    }
+
+    private Assessment findOrCreateSubjectAssessment(Subject subject, Topic primaryTopic) {
+        List<Topic> topics = topicRepository.findBySubjectIdOrderByTopicOrderAsc(subject.getId());
+        for (Topic topic : topics) {
+            List<Assessment> existing = assessmentRepository.findByTopicId(topic.getId());
+            if (!existing.isEmpty()) {
+                return existing.get(0);
+            }
+        }
+
+        Assessment assessment = new Assessment();
+        assessment.setTopicId(primaryTopic.getId());
+        assessment.setTitle(truncate(subject.getSubjectName() + " Quiz", 255));
+        String source = (subject.getSyllabusName() != null && !subject.getSyllabusName().isBlank())
+                ? subject.getSyllabusName()
+                : "subject topics";
+        assessment.setDescription(truncate("Auto-generated quiz from " + source + ".", 2000));
+        return assessmentRepository.save(assessment);
+    }
+
+    private List<Question> createAndSaveQuestions(
+            Assessment assessment,
+            Subject subject,
+            List<Topic> topics,
+            SyllabusTextExtractor.SyllabusDetails details,
+            int count) {
+        List<QuestionBlueprint> blueprints = buildBlueprints(subject, topics, details, count);
+        if (blueprints.isEmpty()) {
             throw new ResponseStatusException(
                     BAD_REQUEST,
-                    "Not enough syllabus content to generate 4 distinct choices. Add more details to the syllabus first.");
+                    "Not enough syllabus content to generate quiz questions. Add more details to the syllabus first.");
         }
 
         List<Question> created = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            String correctText = pool.get(i % pool.size());
-            List<String> distractors = pickDistractors(pool, correctText, i);
-
-            List<String> choices = new ArrayList<>(4);
-            choices.add(correctText);
-            choices.addAll(distractors);
-            Collections.shuffle(choices);
-
-            int correctIndex = choices.indexOf(correctText);
-            String prompt = (i % 2 == 0)
-                    ? "Which of the following is covered in the " + subject.getSubjectName() + " syllabus?"
-                    : "According to the syllabus for " + topic.getTopicName() + ", which item is part of the course scope?";
-
-            Question q = new Question();
-            q.setAssessmentId(assessment.getId());
-            q.setQuestionText(prompt);
-            q.setOptionA(choices.get(0));
-            q.setOptionB(choices.get(1));
-            q.setOptionC(choices.get(2));
-            q.setOptionD(choices.get(3));
-            q.setCorrectAnswer(LETTERS.get(correctIndex));
-            created.add(q);
+            QuestionBlueprint bp = blueprints.get(i % blueprints.size());
+            created.add(toQuestionEntity(assessment.getId(), bp));
         }
-
         return questionRepository.saveAll(created);
     }
 
-    private List<String> buildOptionPool(
-            SyllabusTextExtractor.SyllabusAnalysis analysis,
+    private List<Question> createAndSaveTopicQuestions(
+            Assessment assessment,
             Subject subject,
-            Topic topic) {
-        Set<String> unique = new LinkedHashSet<>();
-
-        for (String t : analysis.suggestedTopics()) {
-            String clean = t.trim();
-            if (clean.length() >= 4 && clean.length() <= 140) {
-                unique.add(clean);
-            }
-        }
-
-        for (String rawLine : analysis.textPreview().split("\\R")) {
-            String line = rawLine.replaceAll("\\s+", " ").trim();
-            if (line.length() >= 12 && line.length() <= 140 && !line.equalsIgnoreCase(subject.getSubjectName())) {
-                unique.add(line);
-            }
-            if (unique.size() >= 40) break;
-        }
-
-        if (topic.getTopicName() != null && !topic.getTopicName().isBlank()) {
-            unique.add(topic.getTopicName().trim());
-        }
-
-        return new ArrayList<>(unique);
+            List<Topic> topics,
+            int count) {
+        String topicCorpus = topics.stream()
+                .map(t -> t.getTopicName() + " " + (t.getDescription() == null ? "" : t.getDescription()))
+                .reduce("", (a, b) -> a + " " + b);
+        SyllabusTextExtractor.SyllabusDetails syntheticDetails = new SyllabusTextExtractor.SyllabusDetails(
+                topics.stream().map(Topic::getTopicName).toList(),
+                topicCorpus,
+                Map.of(),
+                true);
+        return createAndSaveQuestions(assessment, subject, topics, syntheticDetails, count);
     }
 
-    private List<String> pickDistractors(List<String> pool, String correctText, int seed) {
-        List<String> candidates = new ArrayList<>();
-        for (String item : pool) {
-            if (!item.equals(correctText)) {
-                candidates.add(item);
+    private List<QuestionBlueprint> buildBlueprints(
+            Subject subject,
+            List<Topic> topics,
+            SyllabusTextExtractor.SyllabusDetails details,
+            int targetCount) {
+        List<QuestionBlueprint> blueprints = new ArrayList<>();
+        Set<String> usedPrompts = new HashSet<>();
+
+        List<String> topicNames = new ArrayList<>();
+        for (Topic t : topics) {
+            if (t.getTopicName() != null && !t.getTopicName().isBlank()) {
+                topicNames.add(truncate(t.getTopicName().trim(), MAX_OPTION_LENGTH));
             }
         }
+        for (String suggested : details.suggestedTopics()) {
+            String clean = truncate(suggested.trim(), MAX_OPTION_LENGTH);
+            if (!clean.isBlank() && topicNames.stream().noneMatch(n -> n.equalsIgnoreCase(clean))) {
+                topicNames.add(clean);
+            }
+        }
+
+        String lowerFullText = (subject.getSubjectName() + " " + details.fullText()).toLowerCase(Locale.ROOT);
+        List<String> outOfScopePool = filterOutOfScopeDistractors(lowerFullText);
+
+        // 1. Topic-to-detail questions (when subtopics/lines were extracted under specific topics)
+        List<String> allDetails = new ArrayList<>();
+        for (List<String> list : details.topicDetails().values()) {
+            for (String item : list) {
+                String clean = truncate(item, MAX_OPTION_LENGTH);
+                if (!clean.isBlank() && allDetails.stream().noneMatch(d -> d.equalsIgnoreCase(clean))) {
+                    allDetails.add(clean);
+                }
+            }
+        }
+
+        for (Map.Entry<String, List<String>> entry : details.topicDetails().entrySet()) {
+            if (blueprints.size() >= targetCount * 2) break;
+            String topicName = entry.getKey();
+            for (String detail : entry.getValue()) {
+                String correct = truncate(detail, MAX_OPTION_LENGTH);
+                if (correct.isBlank()) continue;
+
+                List<String> otherDetails = new ArrayList<>();
+                for (Map.Entry<String, List<String>> otherEntry : details.topicDetails().entrySet()) {
+                    if (otherEntry.getKey().equalsIgnoreCase(topicName)) continue;
+                    for (String candidate : otherEntry.getValue()) {
+                        String clean = truncate(candidate, MAX_OPTION_LENGTH);
+                        if (!clean.equalsIgnoreCase(correct) && !entry.getValue().contains(candidate)) {
+                            otherDetails.add(clean);
+                        }
+                    }
+                }
+                List<String> distractors = pickThreeDistinct(correct, otherDetails, outOfScopePool);
+                if (distractors.size() == 3) {
+                    String prompt = "Which subtopic or concept falls under \"" + topicName + "\" in "
+                            + subject.getSubjectName() + "?";
+                    addBlueprint(blueprints, usedPrompts, prompt, correct, distractors);
+                    break;
+                }
+            }
+        }
+
+        // 2. Topic sequence / order questions when there are enough topics
+        if (topicNames.size() >= 4) {
+            for (int i = 0; i < topicNames.size() - 1 && blueprints.size() < targetCount * 2; i++) {
+                String current = topicNames.get(i);
+                String next = topicNames.get(i + 1);
+                List<String> distractors = pickThreeDistinct(next, topicNames, outOfScopePool);
+                if (distractors.size() == 3) {
+                    String prompt = "In the " + subject.getSubjectName()
+                            + " course outline, which topic directly follows \"" + current + "\"?";
+                    addBlueprint(blueprints, usedPrompts, prompt, next, distractors);
+                }
+            }
+            for (int i = 0; i < topicNames.size() && blueprints.size() < targetCount * 2; i++) {
+                String correct = topicNames.get(i);
+                List<String> distractors = pickThreeDistinct(correct, topicNames, outOfScopePool);
+                if (distractors.size() == 3) {
+                    String prompt = "Which topic is scheduled as Lesson " + (i + 1)
+                            + " in " + subject.getSubjectName() + "?";
+                    addBlueprint(blueprints, usedPrompts, prompt, correct, distractors);
+                }
+            }
+        }
+
+        // 3. Syllabus scope recognition questions (correct item from syllabus vs out-of-scope distractors)
+        List<String> syllabusItems = new ArrayList<>(topicNames);
+        for (String detail : allDetails) {
+            if (syllabusItems.stream().noneMatch(s -> s.equalsIgnoreCase(detail))) {
+                syllabusItems.add(detail);
+            }
+        }
+        for (String rawLine : details.fullText().split("\\R")) {
+            String line = truncate(rawLine.replaceAll("\\s+", " ").trim(), MAX_OPTION_LENGTH);
+            if (line.length() >= 14
+                    && !line.equalsIgnoreCase(subject.getSubjectName())
+                    && !line.matches("(?i)^\\s*legend\\s*:.*")
+                    && !line.matches("^[\\d\\s.?]+$")
+                    && syllabusItems.stream().noneMatch(s -> s.equalsIgnoreCase(line))) {
+                syllabusItems.add(line);
+            }
+            if (syllabusItems.size() >= 30) break;
+        }
+
+        for (int i = 0; i < syllabusItems.size() && blueprints.size() < targetCount * 2; i++) {
+            String correct = syllabusItems.get(i);
+            List<String> distractors = pickThreeDistinct(correct, outOfScopePool, List.of());
+            if (distractors.size() == 3) {
+                String prompt = (i % 2 == 0)
+                        ? "Which of the following topics is covered in the " + subject.getSubjectName() + " syllabus?"
+                        : "Which item is part of the " + subject.getSubjectName() + " course scope?";
+                // Ensure prompt uniqueness by referencing an index or variation if needed
+                if (usedPrompts.contains(prompt)) {
+                    prompt = "Which of these is included in " + subject.getSubjectName()
+                            + " (Item " + (i + 1) + ")?";
+                }
+                addBlueprint(blueprints, usedPrompts, prompt, correct, distractors);
+            }
+        }
+
+        return blueprints;
+    }
+
+    private void addBlueprint(
+            List<QuestionBlueprint> blueprints,
+            Set<String> usedPrompts,
+            String prompt,
+            String correct,
+            List<String> distractors) {
+        String normalizedPrompt = prompt.trim();
+        if (usedPrompts.add(normalizedPrompt)) {
+            blueprints.add(new QuestionBlueprint(truncate(normalizedPrompt, 2000), correct, distractors));
+        }
+    }
+
+    private List<String> filterOutOfScopeDistractors(String lowerSyllabusText) {
+        List<String> filtered = new ArrayList<>();
+        for (String candidate : OUT_OF_SCOPE_BANK) {
+            String[] words = candidate.toLowerCase(Locale.ROOT).split("\\s+");
+            boolean overlaps = false;
+            for (String word : words) {
+                if (word.length() >= 5 && lowerSyllabusText.contains(word)) {
+                    overlaps = true;
+                    break;
+                }
+            }
+            if (!overlaps) {
+                filtered.add(candidate);
+            }
+        }
+        if (filtered.size() < 3) {
+            for (String candidate : OUT_OF_SCOPE_BANK) {
+                if (!filtered.contains(candidate)) {
+                    filtered.add(candidate);
+                }
+                if (filtered.size() >= 6) break;
+            }
+        }
+        return filtered;
+    }
+
+    private List<String> pickThreeDistinct(
+            String correctText,
+            List<String> primaryPool,
+            List<String> fallbackPool) {
+        Set<String> seen = new LinkedHashSet<>();
+        seen.add(correctText.toLowerCase(Locale.ROOT));
+
         List<String> distractors = new ArrayList<>(3);
-        int start = Math.abs(seed * 3) % candidates.size();
-        for (int offset = 0; offset < candidates.size() && distractors.size() < 3; offset++) {
-            distractors.add(candidates.get((start + offset) % candidates.size()));
+        List<String> primaryShuffled = new ArrayList<>(primaryPool);
+        Collections.shuffle(primaryShuffled);
+        for (String candidate : primaryShuffled) {
+            String clean = truncate(candidate == null ? "" : candidate.trim(), MAX_OPTION_LENGTH);
+            if (!clean.isBlank() && seen.add(clean.toLowerCase(Locale.ROOT))) {
+                distractors.add(clean);
+                if (distractors.size() == 3) return distractors;
+            }
+        }
+
+        List<String> fallbackShuffled = new ArrayList<>(fallbackPool);
+        Collections.shuffle(fallbackShuffled);
+        for (String candidate : fallbackShuffled) {
+            String clean = truncate(candidate == null ? "" : candidate.trim(), MAX_OPTION_LENGTH);
+            if (!clean.isBlank() && seen.add(clean.toLowerCase(Locale.ROOT))) {
+                distractors.add(clean);
+                if (distractors.size() == 3) return distractors;
+            }
         }
         return distractors;
+    }
+
+    private Question toQuestionEntity(Long assessmentId, QuestionBlueprint bp) {
+        List<String> choices = new ArrayList<>(4);
+        choices.add(bp.correctText());
+        choices.addAll(bp.distractors());
+        Collections.shuffle(choices);
+
+        int correctIndex = choices.indexOf(bp.correctText());
+        Question q = new Question();
+        q.setAssessmentId(assessmentId);
+        q.setQuestionText(bp.prompt());
+        q.setOptionA(choices.get(0));
+        q.setOptionB(choices.get(1));
+        q.setOptionC(choices.get(2));
+        q.setOptionD(choices.get(3));
+        q.setCorrectAnswer(LETTERS.get(correctIndex));
+        return q;
+    }
+
+    private static int clampCount(int requestedCount) {
+        return Math.max(1, Math.min(requestedCount, 20));
+    }
+
+    private static String truncate(String value, int maxLength) {
+        if (value == null) return "";
+        String trimmed = value.trim();
+        return trimmed.length() <= maxLength ? trimmed : trimmed.substring(0, maxLength).trim();
     }
 }

@@ -1,4 +1,4 @@
-package com.csit321.g3.defenders.adaptilearn;
+package com.csit321.g3.defenders.recallo.crud;
 
 import com.csit321.g3.defenders.recallo.RecalloApplication;
 import com.csit321.g3.defenders.recallo.service.SupabaseStorageService;
@@ -318,6 +318,68 @@ class CrudApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.suggestedTopics.length()").value(2))
                 .andExpect(jsonPath("$.suggestedTopics[0]").value("Cell structure"));
+    }
+
+    @Test
+    void uploadingASyllabusAutoGeneratesTopicsAssessmentAndQuizQuestions() throws Exception {
+        JsonNode student = create("/api/students",
+                "{\"name\":\"Quiz Owner\",\"email\":\"autoquiz@example.com\",\"password\":\"secret123\"}");
+        JsonNode subject = create("/api/subjects",
+                "{\"studentId\":" + student.get("id").asLong()
+                        + ",\"subjectName\":\"Computer Systems\",\"description\":\"Digital logic\"}");
+        JsonNode emptySubject = create("/api/subjects",
+                "{\"studentId\":" + student.get("id").asLong()
+                        + ",\"subjectName\":\"Empty Subject\"}");
+
+        byte[] syllabusText = ("""
+                COURSE OUTLINE
+                1. Course Introduction
+                1.1 VMGO Overview
+                2. Switching Operations
+                2.1 Logic Gates
+                3. Simplification of Boolean Expressions
+                3.1 Boolean Algebra
+                4. Combinational Logic Circuits
+                4.1 Design and analysis
+                """).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+        String objectPath = student.get("id").asLong() + "/" + subject.get("id").asLong() + "/systems.txt";
+        when(storageService.uploadSyllabus(eq(student.get("id").asLong()), eq(subject.get("id").asLong()), any()))
+                .thenReturn(new SupabaseStorageService.StoredFile(objectPath, "systems.txt"));
+
+        mockMvc.perform(multipart("/api/subjects/" + subject.get("id").asLong() + "/syllabus")
+                        .file(new MockMultipartFile("file", "systems.txt", "text/plain", syllabusText))
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/topics/by-subject/" + subject.get("id").asLong()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(8));
+
+        mockMvc.perform(get("/api/assessments"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.title=='Computer Systems Quiz')]").isNotEmpty());
+
+        MvcResult generateResult = mockMvc.perform(post("/api/subjects/" + subject.get("id").asLong() + "/generate-quiz")
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assessment.id").isNumber())
+                .andExpect(jsonPath("$.questions.length()").value(5))
+                .andReturn();
+        JsonNode generated = objectMapper.readTree(generateResult.getResponse().getContentAsString());
+        long assessmentId = generated.get("assessment").get("id").asLong();
+
+        mockMvc.perform(get("/api/assessments/" + assessmentId + "/questions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(5))
+                .andExpect(jsonPath("$[0].optionA").isNotEmpty())
+                .andExpect(jsonPath("$[0].optionB").isNotEmpty())
+                .andExpect(jsonPath("$[0].optionC").isNotEmpty())
+                .andExpect(jsonPath("$[0].optionD").isNotEmpty());
+
+        mockMvc.perform(post("/api/subjects/" + emptySubject.get("id").asLong() + "/generate-quiz")
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isBadRequest());
     }
 
     private JsonNode create(String path, String json) throws Exception {

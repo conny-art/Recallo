@@ -60,3 +60,13 @@ export function getSyllabusHref(subjectId, studentId) {
   const query = new URLSearchParams({ studentId: String(studentId) });
   return `${API_URL}/api/subjects/${encodeURIComponent(subjectId)}/syllabus?${query}`;
 }
+
+export function generateSubjectQuiz(subjectId, studentId, count = 5) {
+  const query = new URLSearchParams({
+    studentId: String(studentId),
+    count: String(count),
+  });
+  return apiRequest(`/api/subjects/${encodeURIComponent(subjectId)}/generate-quiz?${query}`, {
+    method: 'POST',
+  });
+}
