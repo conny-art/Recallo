@@ -25,6 +25,17 @@ export function deleteMaterial(materialId, studentId) {
   });
 }
 
+export function generateTopicMaterialQuiz(topicId, studentId, count = 5) {
+  const query = new URLSearchParams({
+    studentId: String(studentId),
+    count: String(count),
+  });
+  return apiRequest(
+    `/api/topics/${encodeURIComponent(topicId)}/generate-quiz-from-materials?${query}`,
+    { method: 'POST' },
+  );
+}
+
 export function getMaterialHref(materialId, studentId) {
   const query = new URLSearchParams({ studentId: String(studentId) });
   return `${API_URL}/api/materials/${encodeURIComponent(materialId)}/file?${query}`;

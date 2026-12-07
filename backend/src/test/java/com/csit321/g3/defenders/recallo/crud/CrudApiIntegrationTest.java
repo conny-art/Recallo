@@ -15,11 +15,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.server.ResponseStatusException;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -280,6 +281,117 @@ class CrudApiIntegrationTest {
     }
 
     @Test
+    void topicQuizUsesOnlyItsOwnersUploadedMaterialsAndStaysSeparateFromSubjectQuiz() throws Exception {
+        JsonNode student = create("/api/students",
+                "{\"name\":\"Topic Quiz Owner\",\"email\":\"topic-quiz@example.com\",\"password\":\"secret123\"}");
+        JsonNode otherStudent = create("/api/students",
+                "{\"name\":\"Other Topic Quiz Owner\",\"email\":\"other-topic-quiz@example.com\",\"password\":\"secret123\"}");
+        JsonNode subject = create("/api/subjects",
+                "{\"studentId\":" + student.get("id").asLong()
+                        + ",\"subjectName\":\"Biology\",\"description\":\"Biology basics\"}");
+        JsonNode topic = create("/api/topics",
+                "{\"subjectId\":" + subject.get("id").asLong()
+                        + ",\"topicName\":\"Cells\",\"topicOrder\":1}");
+        String objectPath = "materials/cell-notes.txt";
+        create("/api/materials",
+                "{\"topicId\":" + topic.get("id").asLong()
+                        + ",\"title\":\"cell-notes.txt\",\"filePath\":\"" + objectPath + "\"}");
+        String sourceText = """
+                Cells organize life at the microscopic level.
+                The plasma membrane regulates which substances can enter a cell.
+                Mitochondria convert energy from nutrients into ATP during cellular respiration.
+                Ribosomes assemble proteins by translating messenger RNA sequences.
+                """;
+        byte[] materialText = sourceText.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        when(storageService.downloadFile(objectPath)).thenReturn(materialText);
+
+        mockMvc.perform(post("/api/topics/" + topic.get("id").asLong() + "/generate-quiz-from-materials")
+                        .param("studentId", String.valueOf(otherStudent.get("id").asLong())))
+                .andExpect(status().isNotFound());
+
+        MvcResult firstQuizResult = mockMvc.perform(post(
+                                "/api/topics/" + topic.get("id").asLong() + "/generate-quiz-from-materials")
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assessment.title").value("Cells Materials Quiz"))
+                .andExpect(jsonPath("$.questions.length()").value(5))
+                .andReturn();
+        long assessmentId = objectMapper.readTree(firstQuizResult.getResponse().getContentAsString())
+                .get("assessment").get("id").asLong();
+
+        MvcResult repeatedQuizResult = mockMvc.perform(post(
+                                "/api/topics/" + topic.get("id").asLong() + "/generate-quiz-from-materials")
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.questions.length()").value(5))
+                .andReturn();
+        long repeatedAssessmentId = objectMapper.readTree(repeatedQuizResult.getResponse().getContentAsString())
+                .get("assessment").get("id").asLong();
+        assertEquals(assessmentId, repeatedAssessmentId);
+
+        mockMvc.perform(post("/api/subjects/" + subject.get("id").asLong() + "/generate-quiz")
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isBadRequest());
+        verify(storageService).downloadFile(objectPath);
+    }
+
+    @Test
+    void deletingQuizRemovesItsQuestionsAndResultsOnlyForItsOwner() throws Exception {
+        JsonNode student = create("/api/students",
+                "{\"name\":\"Quiz Delete Owner\",\"email\":\"quiz-delete@example.com\",\"password\":\"secret123\"}");
+        JsonNode otherStudent = create("/api/students",
+                "{\"name\":\"Other Quiz Owner\",\"email\":\"other-quiz-delete@example.com\",\"password\":\"secret123\"}");
+        JsonNode subject = create("/api/subjects",
+                "{\"studentId\":" + student.get("id").asLong()
+                        + ",\"subjectName\":\"History\",\"description\":\"History basics\"}");
+        JsonNode topic = create("/api/topics",
+                "{\"subjectId\":" + subject.get("id").asLong()
+                        + ",\"topicName\":\"Ancient History\",\"topicOrder\":1}");
+        JsonNode assessment = create("/api/assessments",
+                "{\"topicId\":" + topic.get("id").asLong()
+                        + ",\"title\":\"Ancient History Quiz 1\",\"description\":\"Test quiz deletion\"}");
+        JsonNode question = create("/api/questions",
+                "{\"assessmentId\":" + assessment.get("id").asLong()
+                        + ",\"questionText\":\"Which city was in ancient Greece?\",\"optionA\":\"Athens\","
+                        + "\"optionB\":\"Rome\",\"optionC\":\"Cairo\",\"optionD\":\"Paris\","
+                        + "\"correctAnswer\":\"A\"}");
+        JsonNode result = create("/api/results",
+                "{\"studentId\":" + student.get("id").asLong()
+                        + ",\"assessmentId\":" + assessment.get("id").asLong()
+                        + ",\"score\":1,\"totalItems\":1}");
+        JsonNode answer = create("/api/answers",
+                "{\"resultId\":" + result.get("id").asLong()
+                        + ",\"questionId\":" + question.get("id").asLong()
+                        + ",\"selectedAnswer\":\"A\",\"isCorrect\":true}");
+        JsonNode progress = create("/api/progress",
+                "{\"topicId\":" + topic.get("id").asLong()
+                        + ",\"studentId\":" + student.get("id").asLong()
+                        + ",\"status\":\"IN_PROGRESS\",\"masteryScore\":70}");
+
+        mockMvc.perform(delete("/api/assessments/" + assessment.get("id").asLong())
+                        .param("studentId", String.valueOf(otherStudent.get("id").asLong())))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/assessments/" + assessment.get("id").asLong()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(delete("/api/assessments/" + assessment.get("id").asLong())
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/assessments/" + assessment.get("id").asLong()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/questions/" + question.get("id").asLong()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/results/" + result.get("id").asLong()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/answers/" + answer.get("id").asLong()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/progress/" + progress.get("id").asLong()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("NOT_STARTED"))
+                .andExpect(jsonPath("$.masteryScore").value(0.0));
+    }
+
+    @Test
     void syllabusTextIsExtractedAndReviewedTopicsCanBeSavedToTheSubject() throws Exception {
         JsonNode student = create("/api/students",
                 "{\"name\":\"Syllabus Owner\",\"email\":\"syllabus@example.com\",\"password\":\"secret123\"}");
@@ -356,6 +468,7 @@ class CrudApiIntegrationTest {
         String objectPath = student.get("id").asLong() + "/" + subject.get("id").asLong() + "/systems.txt";
         when(storageService.uploadSyllabus(eq(student.get("id").asLong()), eq(subject.get("id").asLong()), any()))
                 .thenReturn(new SupabaseStorageService.StoredFile(objectPath, "systems.txt"));
+        when(storageService.downloadFile(objectPath)).thenReturn(syllabusText);
 
         mockMvc.perform(multipart("/api/subjects/" + subject.get("id").asLong() + "/syllabus")
                         .file(new MockMultipartFile("file", "systems.txt", "text/plain", syllabusText))
@@ -364,7 +477,8 @@ class CrudApiIntegrationTest {
 
         mockMvc.perform(get("/api/topics/by-subject/" + subject.get("id").asLong()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(8));
+                .andExpect(jsonPath("$.length()").value(8))
+                .andReturn();
 
         mockMvc.perform(get("/api/assessments"))
                 .andExpect(status().isOk())
@@ -379,14 +493,14 @@ class CrudApiIntegrationTest {
         JsonNode generated = objectMapper.readTree(generateResult.getResponse().getContentAsString());
         long assessmentId = generated.get("assessment").get("id").asLong();
 
-        mockMvc.perform(get("/api/assessments/" + assessmentId + "/questions"))
+        MvcResult questionsResult = mockMvc.perform(get("/api/assessments/" + assessmentId + "/questions"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(5))
                 .andExpect(jsonPath("$[0].optionA").isNotEmpty())
                 .andExpect(jsonPath("$[0].optionB").isNotEmpty())
                 .andExpect(jsonPath("$[0].optionC").isNotEmpty())
-                .andExpect(jsonPath("$[0].optionD").isNotEmpty());
-
+                .andExpect(jsonPath("$[0].optionD").isNotEmpty())
+                .andReturn();
         mockMvc.perform(post("/api/subjects/" + emptySubject.get("id").asLong() + "/generate-quiz")
                         .param("studentId", String.valueOf(student.get("id").asLong())))
                 .andExpect(status().isBadRequest());

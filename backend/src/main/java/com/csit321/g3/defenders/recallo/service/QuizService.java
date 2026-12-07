@@ -215,4 +215,9 @@ public class QuizService {
         progress.setStatus(status);
         return progressRepository.save(progress);
     }
+
+    @Transactional
+    public void recalculateProgressForTopic(Long studentId, Long topicId) {
+        recalculateTopicProgress(studentId, topicId);
+    }
 }

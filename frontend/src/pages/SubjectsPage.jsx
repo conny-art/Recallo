@@ -25,7 +25,7 @@ function suggestSubjectName(fileName) {
 
 function validateFile(file) {
   if (!ALLOWED_FILE_TYPES.test(file.name)) {
-    return 'Choose a PDF, DOC, DOCX, or TXT syllabus.';
+    return 'Choose a PDF, DOC, DOCX, or TXT file.';
   }
   if (file.size > MAX_FILE_SIZE) {
     return 'Syllabus files must be 20 MB or smaller.';
@@ -33,7 +33,7 @@ function validateFile(file) {
   return '';
 }
 
-export default function SubjectsPage({ assessments = [], onStartQuiz, onDataChanged }) {
+export default function SubjectsPage({ onStartQuiz, onDataChanged }) {
   const { user } = useAuth();
   const newFileInputRef = useRef(null);
   const selectedFileInputRef = useRef(null);
@@ -211,14 +211,6 @@ export default function SubjectsPage({ assessments = [], onStartQuiz, onDataChan
 
   async function handleStartSubjectQuiz() {
     if (!selectedSubject || !user?.id || isStartingQuiz) return;
-
-    const existing = assessments.find(
-      (a) => String(a.subjectId) === String(selectedSubject.id) && (a.questions ?? 0) > 0,
-    );
-    if (existing) {
-      onStartQuiz?.(existing.id);
-      return;
-    }
 
     setIsStartingQuiz(true);
     setSubjectError('');

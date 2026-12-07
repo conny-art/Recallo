@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../AuthContext';
 import {
   deleteMaterial,
+  generateTopicMaterialQuiz,
   getMaterialHref,
   listMaterials,
   uploadMaterial,
@@ -23,7 +24,11 @@ function formatUploadDate(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString();
 }
 
-export default function MaterialsPage({ initialTopicId = null }) {
+export default function MaterialsPage({
+  initialTopicId = null,
+  onStartQuiz,
+  onDataChanged,
+}) {
   const { user } = useAuth();
   const fileInputRef = useRef(null);
   const [subjectGroups, setSubjectGroups] = useState([]);
@@ -34,6 +39,7 @@ export default function MaterialsPage({ initialTopicId = null }) {
   const [selectedFile, setSelectedFile] = useState(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isStartingTopicQuiz, setIsStartingTopicQuiz] = useState(false);
   const [deletingMaterialId, setDeletingMaterialId] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -172,6 +178,26 @@ export default function MaterialsPage({ initialTopicId = null }) {
     }
   }
 
+  async function handleStartTopicQuiz(topic) {
+    if (!user?.id || isStartingTopicQuiz) return;
+
+    setIsStartingTopicQuiz(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await generateTopicMaterialQuiz(topic.id, user.id);
+      if (result?.assessment?.id === undefined || result.assessment.id === null) {
+        throw new Error('The quiz could not be created for this topic.');
+      }
+      await onDataChanged?.();
+      onStartQuiz?.(result.assessment.id);
+    } catch (quizError) {
+      setError(`Could not start a quiz for this topic: ${quizError.message}`);
+    } finally {
+      setIsStartingTopicQuiz(false);
+    }
+  }
+
   return (
     <>
       <DashboardPageHeading
@@ -267,20 +293,30 @@ export default function MaterialsPage({ initialTopicId = null }) {
                                 <div className="materials-inline-topic-content">
                                   <div className="materials-inline-topic-heading">
                                     <p className="eyebrow">FILES IN THIS TOPIC</p>
-                                    <button
-                                      className="primary-button"
-                                      type="button"
-                                      onClick={() => {
-                                        setIsFormOpen((isOpen) => !isOpen);
-                                        setSelectedFile(null);
-                                        setError('');
-                                        setNotice('');
-                                        if (fileInputRef.current) fileInputRef.current.value = '';
-                                      }}
-                                      disabled={isUploading || deletingMaterialId !== null}
-                                    >
-                                      {isFormOpen ? 'Cancel' : '+ Add material'}
-                                    </button>
+                                    <div className="materials-topic-actions">
+                                      <button
+                                        className="primary-button"
+                                        type="button"
+                                        onClick={() => handleStartTopicQuiz(topic)}
+                                        disabled={isStartingTopicQuiz || visibleMaterials.length === 0}
+                                      >
+                                        {isStartingTopicQuiz ? 'Preparing quiz…' : 'Start topic quiz'}
+                                      </button>
+                                      <button
+                                        className="primary-button"
+                                        type="button"
+                                        onClick={() => {
+                                          setIsFormOpen((isOpen) => !isOpen);
+                                          setSelectedFile(null);
+                                          setError('');
+                                          setNotice('');
+                                          if (fileInputRef.current) fileInputRef.current.value = '';
+                                        }}
+                                        disabled={isUploading || deletingMaterialId !== null}
+                                      >
+                                        {isFormOpen ? 'Cancel' : '+ Add material'}
+                                      </button>
+                                    </div>
                                   </div>
                                   {isFormOpen && (
                                     <form className="subject-form materials-upload-form" onSubmit={handleUpload}>

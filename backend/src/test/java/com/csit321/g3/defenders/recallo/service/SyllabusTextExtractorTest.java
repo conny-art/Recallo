@@ -1,11 +1,21 @@
 package com.csit321.g3.defenders.recallo.service;
 
 import org.junit.jupiter.api.Test;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SyllabusTextExtractorTest {
 
@@ -69,5 +79,76 @@ class SyllabusTextExtractorTest {
                 syllabus.getBytes(StandardCharsets.UTF_8));
 
         assertEquals(List.of("Course Introduction", "Switching Operations"), analysis.suggestedTopics());
+    }
+
+    @Test
+    void extractsTopicsFromPdfAndDocxDocuments() throws Exception {
+        String text = """
+                COURSE OUTLINE
+                1. Course Introduction
+                2. System Architecture
+                """;
+
+        for (String fileName : List.of("systems.pdf", "systems.docx")) {
+            byte[] document = fileName.endsWith(".pdf") ? createPdf(text) : createDocx(text);
+            SyllabusTextExtractor.SyllabusDetails details = extractor.extractDetails(fileName, document);
+
+            assertTrue(details.textExtracted());
+            assertEquals(List.of("Course Introduction", "System Architecture"), details.suggestedTopics());
+        }
+    }
+
+    private static byte[] createPdf(String text) throws IOException {
+        try (PDDocument document = new PDDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            PDPage page = new PDPage();
+            document.addPage(page);
+            try (PDPageContentStream content = new PDPageContentStream(document, page)) {
+                content.beginText();
+                content.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                content.newLineAtOffset(50, 750);
+                for (String line : text.split("\\R")) {
+                    content.showText(line);
+                    content.newLineAtOffset(0, -18);
+                }
+                content.endText();
+            }
+            document.save(output);
+            return output.toByteArray();
+        }
+    }
+
+    private static byte[] createDocx(String text) throws IOException {
+        String paragraphs = text.lines()
+                .map(line -> "<w:p><w:r><w:t>" + line + "</w:t></w:r></w:p>")
+                .reduce("", String::concat);
+        try (ByteArrayOutputStream output = new ByteArrayOutputStream();
+                ZipOutputStream document = new ZipOutputStream(output)) {
+            addZipEntry(document, "[Content_Types].xml",
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                            + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                            + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                            + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+                            + "<Override PartName=\"/word/document.xml\" "
+                            + "ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
+                            + "</Types>");
+            addZipEntry(document, "_rels/.rels",
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                            + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                            + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" "
+                            + "Target=\"word/document.xml\"/>"
+                            + "</Relationships>");
+            addZipEntry(document, "word/document.xml",
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                            + "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+                            + "<w:body>" + paragraphs + "<w:sectPr/></w:body></w:document>");
+            document.finish();
+            return output.toByteArray();
+        }
+    }
+
+    private static void addZipEntry(ZipOutputStream zip, String name, String contents) throws IOException {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(contents.getBytes(StandardCharsets.UTF_8));
+        zip.closeEntry();
     }
 }

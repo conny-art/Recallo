@@ -150,7 +150,6 @@ export default function Dashboard() {
     case 'Subjects':
       pageContent = (
         <SubjectsPage
-          assessments={assessments}
           onStartQuiz={handleStartQuiz}
           onDataChanged={loadDashboardData}
         />
@@ -194,7 +193,13 @@ export default function Dashboard() {
       pageContent = <ProgressPage topics={topics} onNavigate={onNavigate} />;
       break;
     case 'Materials':
-      pageContent = <MaterialsPage initialTopicId={materialsTopicId} />;
+      pageContent = (
+        <MaterialsPage
+          initialTopicId={materialsTopicId}
+          onStartQuiz={handleStartQuiz}
+          onDataChanged={loadDashboardData}
+        />
+      );
       break;
     case 'Socials':
       pageContent = <SocialsPage />;

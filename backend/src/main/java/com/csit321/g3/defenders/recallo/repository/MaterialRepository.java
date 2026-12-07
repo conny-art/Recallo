@@ -9,6 +9,8 @@ import com.csit321.g3.defenders.recallo.model.Material;
 import java.util.List;
 
 public interface MaterialRepository extends JpaRepository<Material, Long> {
+    List<Material> findByTopicIdOrderByUploadedAtDescIdDesc(Long topicId);
+
     @Query("""
             select material
             from Material material

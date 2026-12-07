@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { API_URL } from '../api/config';
+import { deleteAssessment } from '../api/assessments';
 import { generateSubjectQuiz } from '../api/subjects';
 import { useAuth } from '../AuthContext';
 import DashboardPageHeading from './DashboardPageHeading';
@@ -15,6 +16,7 @@ export default function AssessmentsPage({
   const { user } = useAuth();
   const [generatingAssessmentId, setGeneratingAssessmentId] = useState(null);
   const [generatingSubjectId, setGeneratingSubjectId] = useState(null);
+  const [deletingAssessmentId, setDeletingAssessmentId] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -73,6 +75,31 @@ export default function AssessmentsPage({
       setError(err.message);
     } finally {
       setGeneratingSubjectId(null);
+    }
+  }
+
+  async function handleDeleteAssessment(assessment) {
+    if (!user?.id || deletingAssessmentId !== null) {
+      if (!user?.id) setError('Sign in before deleting a quiz.');
+      return;
+    }
+    if (generatingAssessmentId === assessment.id) return;
+    const confirmed = window.confirm(
+      `Delete "${assessment.title}"? Its questions and all past scores/results will also be deleted. This cannot be undone.`,
+    );
+    if (!confirmed) return;
+
+    setDeletingAssessmentId(assessment.id);
+    setError('');
+    setNotice('');
+    try {
+      await deleteAssessment(assessment.id, user.id);
+      await onDataChanged?.();
+      setNotice(`Deleted "${assessment.title}" and its quiz history.`);
+    } catch (deleteError) {
+      setError(`Could not delete the quiz: ${deleteError.message}`);
+    } finally {
+      setDeletingAssessmentId(null);
     }
   }
 
@@ -137,6 +164,7 @@ export default function AssessmentsPage({
           <div className="assessment-list">
             {assessments.map((assessment) => {
               const isGeneratingThis = generatingAssessmentId === assessment.id;
+              const isDeletingThis = deletingAssessmentId === assessment.id;
               const hasQuestions = (assessment.questions ?? 0) > 0;
               return (
                 <article className="assessment-item" key={assessment.id ?? assessment.title}>
@@ -155,7 +183,7 @@ export default function AssessmentsPage({
                       <button
                         className="topic-edit-button"
                         type="button"
-                        disabled={isGeneratingThis}
+                        disabled={isGeneratingThis || isDeletingThis || deletingAssessmentId !== null}
                         onClick={() => handleGenerateForAssessment(assessment.id)}
                       >
                         {isGeneratingThis ? 'Generating…' : 'Generate questions'}
@@ -164,10 +192,18 @@ export default function AssessmentsPage({
                     <button
                       className="primary-button"
                       type="button"
-                      disabled={!hasQuestions}
+                      disabled={!hasQuestions || isDeletingThis || deletingAssessmentId !== null}
                       onClick={() => onStartQuiz(assessment.id)}
                     >
                       Start Quiz →
+                    </button>
+                    <button
+                      className="subject-delete-button"
+                      type="button"
+                      disabled={isDeletingThis || isGeneratingThis || deletingAssessmentId !== null}
+                      onClick={() => handleDeleteAssessment(assessment)}
+                    >
+                      {isDeletingThis ? 'Deleting…' : 'Delete quiz'}
                     </button>
                   </div>
                 </article>

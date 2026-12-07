@@ -1206,6 +1206,13 @@ button.answer-option:hover {
   margin: 0;
 }
 
+.materials-topic-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .materials-upload-form {
   margin: 0;
   padding: 14px;
