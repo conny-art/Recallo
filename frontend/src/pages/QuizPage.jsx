@@ -395,28 +395,29 @@ export default function QuizPage({
                 >
                   ← Previous
                 </button>
-                <button
-                  type="button"
-                  className="primary-button"
-                  disabled={currentIndex >= questions.length - 1}
-                  onClick={() => setCurrentIndex((i) => Math.min(questions.length - 1, i + 1))}
-                >
-                  Next →
-                </button>
+                {currentIndex < questions.length - 1 ? (
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => setCurrentIndex((i) => Math.min(questions.length - 1, i + 1))}
+                  >
+                    Next →
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="primary-button"
+                    disabled={!allAnswered || submitting}
+                    onClick={handleSubmitQuiz}
+                  >
+                    {submitting ? 'Submitting...' : 'Submit quiz →'}
+                  </button>
+                )}
               </div>
 
               <span className="quiet-action">
                 {answeredCount} of {questions.length} answered
               </span>
-
-              <button
-                type="button"
-                className="primary-button"
-                disabled={!allAnswered || submitting}
-                onClick={handleSubmitQuiz}
-              >
-                {submitting ? 'Submitting...' : 'Submit quiz →'}
-              </button>
             </div>
           </>
         )}
