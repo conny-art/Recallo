@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../AuthContext';
-import { getMaterialHref, listMaterials, uploadMaterial } from '../api/materials';
+import {
+  deleteMaterial,
+  getMaterialHref,
+  listMaterials,
+  uploadMaterial,
+} from '../api/materials';
 import { listSubjects, listTopics } from '../api/subjects';
 import DashboardPageHeading from './DashboardPageHeading';
 
@@ -21,14 +26,15 @@ function formatUploadDate(value) {
 export default function MaterialsPage({ initialTopicId = null }) {
   const { user } = useAuth();
   const fileInputRef = useRef(null);
-  const [topics, setTopics] = useState([]);
+  const [subjectGroups, setSubjectGroups] = useState([]);
   const [materials, setMaterials] = useState([]);
   const [loadState, setLoadState] = useState({ studentId: null, loading: true, error: '' });
-  const [uploadTopicId, setUploadTopicId] = useState('');
-  const [filterTopicId, setFilterTopicId] = useState('all');
+  const [selectedSubjectId, setSelectedSubjectId] = useState('');
+  const [selectedTopicId, setSelectedTopicId] = useState('');
   const [selectedFile, setSelectedFile] = useState(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [deletingMaterialId, setDeletingMaterialId] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -46,28 +52,30 @@ export default function MaterialsPage({ initialTopicId = null }) {
           subject,
           topics: await listTopics(subject.id),
         })));
-        const options = topicGroups.flatMap(({ subject, topics: subjectTopics }) => (
-          subjectTopics.map((topic) => ({
-            ...topic,
-            subjectName: subject.subjectName,
-          }))
-        ));
 
         if (!active) return;
-        setTopics(options);
+        setSubjectGroups(topicGroups);
         setMaterials(sortMaterials(savedMaterials));
-        setUploadTopicId((currentId) => {
-          if (initialTopicId !== null && options.some((topic) => String(topic.id) === String(initialTopicId))) {
+        setSelectedSubjectId((currentId) => {
+          const initialGroup = initialTopicId === null
+            ? null
+            : topicGroups.find(({ topics: subjectTopics }) => (
+              subjectTopics.some((topic) => String(topic.id) === String(initialTopicId))
+            ));
+          if (initialGroup) return String(initialGroup.subject.id);
+          return topicGroups.some(({ subject }) => String(subject.id) === currentId) ? currentId : '';
+        });
+        setSelectedTopicId((currentId) => {
+          const hasInitialTopic = topicGroups.some(({ topics: subjectTopics }) => (
+            subjectTopics.some((topic) => String(topic.id) === String(initialTopicId))
+          ));
+          if (initialTopicId !== null && hasInitialTopic) {
             return String(initialTopicId);
           }
-          if (options.some((topic) => String(topic.id) === currentId)) return currentId;
-          return String(options[0]?.id ?? '');
+          return topicGroups.some(({ topics: subjectTopics }) => (
+            subjectTopics.some((topic) => String(topic.id) === currentId)
+          )) ? currentId : '';
         });
-        setFilterTopicId((currentId) => (
-          initialTopicId !== null && options.some((topic) => String(topic.id) === String(initialTopicId))
-            ? String(initialTopicId)
-            : currentId
-        ));
         setLoadState({ studentId: user.id, loading: false, error: '' });
       } catch (loadError) {
         if (active) setLoadState({ studentId: user.id, loading: false, error: loadError.message });
@@ -84,9 +92,15 @@ export default function MaterialsPage({ initialTopicId = null }) {
     && (loadState.studentId !== user.id || loadState.loading);
   const loadError = loadState.studentId === user?.id ? loadState.error : '';
   const displayedError = error || loadError;
-  const visibleMaterials = filterTopicId === 'all'
-    ? materials
-    : materials.filter((material) => String(material.topicId) === filterTopicId);
+  const selectedSubjectGroup = subjectGroups.find(
+    ({ subject }) => String(subject.id) === selectedSubjectId,
+  ) ?? null;
+  const selectedTopic = selectedSubjectGroup?.topics.find(
+    (topic) => String(topic.id) === selectedTopicId,
+  ) ?? null;
+  const visibleMaterials = selectedTopic
+    ? materials.filter((material) => String(material.topicId) === selectedTopicId)
+    : [];
 
   function handleFileChange(event) {
     const file = event.target.files?.[0] ?? null;
@@ -113,8 +127,8 @@ export default function MaterialsPage({ initialTopicId = null }) {
       setError('Sign in before uploading a learning material.');
       return;
     }
-    if (!uploadTopicId) {
-      setError('Add a topic before uploading a learning material.');
+    if (!selectedTopic) {
+      setError('Choose a topic before uploading a learning material.');
       return;
     }
     if (!selectedFile) {
@@ -126,9 +140,9 @@ export default function MaterialsPage({ initialTopicId = null }) {
     setError('');
     setNotice('');
     try {
-      const saved = await uploadMaterial(user.id, uploadTopicId, selectedFile);
+      const saved = await uploadMaterial(user.id, selectedTopicId, selectedFile);
       setMaterials((current) => sortMaterials([saved, ...current]));
-      setFilterTopicId(uploadTopicId);
+      setIsFormOpen(false);
       setNotice(`${saved.title} uploaded.`);
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -136,6 +150,25 @@ export default function MaterialsPage({ initialTopicId = null }) {
       setError(uploadError.message);
     } finally {
       setIsUploading(false);
+    }
+  }
+
+  async function handleDeleteMaterial(material) {
+    if (!user?.id || deletingMaterialId !== null) return;
+    const confirmed = window.confirm(`Delete "${material.title}"? This cannot be undone.`);
+    if (!confirmed) return;
+
+    setDeletingMaterialId(material.id);
+    setError('');
+    setNotice('');
+    try {
+      await deleteMaterial(material.id, user.id);
+      setMaterials((current) => current.filter((item) => item.id !== material.id));
+      setNotice(`Deleted "${material.title}".`);
+    } catch (deleteError) {
+      setError(`Could not delete the material: ${deleteError.message}`);
+    } finally {
+      setDeletingMaterialId(null);
     }
   }
 
@@ -157,119 +190,176 @@ export default function MaterialsPage({ initialTopicId = null }) {
             {materials.length} {materials.length === 1 ? 'file' : 'files'} saved
           </p>
         </div>
-        <button
-          className="primary-button"
-          type="button"
-          onClick={() => {
-            setIsFormOpen((isOpen) => !isOpen);
-            setError('');
-          }}
-          disabled={topics.length === 0 || isLoading}
-        >
-          {isFormOpen ? 'Cancel' : '+ Add material'}
-        </button>
       </section>
 
-      {isFormOpen && (
-        <form className="content-card subject-form" onSubmit={handleUpload}>
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">NEW STUDY FILE</p>
-              <h2>Upload a material</h2>
-            </div>
-          </div>
-          <label className="subject-form-field">
-            <span>Attach to topic</span>
-            <select
-              required
-              value={uploadTopicId}
-              onChange={(event) => setUploadTopicId(event.target.value)}
-            >
-              {topics.map((topic) => (
-                <option key={topic.id} value={String(topic.id)}>
-                  {topic.subjectName} — {topic.topicName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="subject-form-field">
-            <span>File <small>(PDF, DOC, DOCX, or TXT; up to 20 MB)</small></span>
-            <input
-              ref={fileInputRef}
-              required
-              type="file"
-              accept={FILE_ACCEPT}
-              onChange={handleFileChange}
-            />
-          </label>
-          {selectedFile && <p className="subject-file-selection">Selected: {selectedFile.name}</p>}
-          <button className="primary-button" type="submit" disabled={isUploading || !uploadTopicId}>
-            {isUploading ? 'Uploading…' : 'Upload file'}
-          </button>
-        </form>
-      )}
-
       <section className="content-card">
-        <div className="section-heading materials-list-heading">
+        <div className="section-heading">
           <div>
             <p className="eyebrow">ORGANIZED BY TOPIC</p>
-            <h2>Saved materials</h2>
+            <h2>Subjects and topics</h2>
           </div>
-          <label className="materials-filter">
-            <span className="visually-hidden">Filter materials by topic</span>
-            <select
-              value={filterTopicId}
-              onChange={(event) => setFilterTopicId(event.target.value)}
-              disabled={topics.length === 0}
-            >
-              <option value="all">All topics</option>
-              {topics.map((topic) => (
-                <option key={topic.id} value={String(topic.id)}>
-                  {topic.subjectName} — {topic.topicName}
-                </option>
-              ))}
-            </select>
-          </label>
         </div>
-
         {!user?.id ? (
-          <p className="subjects-empty">Sign in to view and manage your learning materials.</p>
+          <p className="subjects-empty">Sign in to view your topics.</p>
         ) : isLoading ? (
-          <p className="subjects-empty">Loading your learning materials…</p>
+          <p className="subjects-empty">Loading your topics…</p>
         ) : loadError ? (
-          <p className="subjects-empty">Materials could not be loaded.</p>
-        ) : topics.length === 0 ? (
+          <p className="subjects-empty">Subjects and topics could not be loaded.</p>
+        ) : subjectGroups.length === 0 ? (
           <p className="subjects-empty">Add a subject and topic first, then you can upload materials here.</p>
-        ) : visibleMaterials.length === 0 ? (
-          <p className="subjects-empty">No materials for this selection yet. Add a file to get started.</p>
         ) : (
-          <div className="material-list">
-            {visibleMaterials.map((material) => {
-              const topic = topics.find((item) => String(item.id) === String(material.topicId));
+          <div className="materials-subject-list">
+            {subjectGroups.map(({ subject, topics: subjectTopics }) => {
+              const isSelected = String(subject.id) === selectedSubjectId;
               return (
-                <article className="material-item" key={material.id}>
-                  <span className="material-file-icon" aria-hidden="true">▤</span>
-                  <div className="material-info">
-                    <h3>{material.title}</h3>
-                    <p>{topic
-                      ? `${topic.subjectName} · ${topic.topicName}`
-                      : 'Topic unavailable'}</p>
-                  </div>
-                  <span className="material-location">{formatUploadDate(material.uploadedAt)}</span>
-                  <a
-                    className="material-open-link"
-                    href={getMaterialHref(material.id, user.id)}
-                    target="_blank"
-                    rel="noreferrer"
+                <div className="materials-subject-group" key={subject.id}>
+                  <button
+                    className={`materials-subject-choice${isSelected ? ' materials-subject-choice-active' : ''}`}
+                    type="button"
+                    aria-expanded={isSelected}
+                    onClick={() => {
+                      setSelectedSubjectId(isSelected ? '' : String(subject.id));
+                      setSelectedTopicId('');
+                      setIsFormOpen(false);
+                      setSelectedFile(null);
+                      if (fileInputRef.current) fileInputRef.current.value = '';
+                      setError('');
+                      setNotice('');
+                    }}
                   >
-                    Open
-                  </a>
-                </article>
+                    <span className="materials-subject-info">
+                      <strong>{subject.subjectName}</strong>
+                      <small>{subjectTopics.length} {subjectTopics.length === 1 ? 'topic' : 'topics'}</small>
+                    </span>
+                    <span className="materials-subject-toggle" aria-hidden="true">
+                      {isSelected ? '−' : '+'}
+                    </span>
+                  </button>
+                  {isSelected && (
+                    subjectTopics.length === 0 ? (
+                      <p className="subjects-empty materials-no-topics">This subject has no topics yet.</p>
+                    ) : (
+                      <div className="materials-nested-topic-list">
+                        {subjectTopics.map((topic) => {
+                          const materialCount = materials.filter(
+                            (material) => String(material.topicId) === String(topic.id),
+                          ).length;
+                          const isTopicSelected = String(topic.id) === selectedTopicId;
+                          return (
+                            <div className="materials-topic-entry" key={topic.id}>
+                              <button
+                                className={`materials-topic-choice${isTopicSelected ? ' materials-topic-choice-active' : ''}`}
+                                type="button"
+                                aria-expanded={isTopicSelected}
+                                onClick={() => {
+                                  setSelectedTopicId(isTopicSelected ? '' : String(topic.id));
+                                  setIsFormOpen(false);
+                                  setSelectedFile(null);
+                                  if (fileInputRef.current) fileInputRef.current.value = '';
+                                  setError('');
+                                  setNotice('');
+                                }}
+                              >
+                                <strong>{topic.topicName}</strong>
+                                <small>{materialCount} {materialCount === 1 ? 'file' : 'files'}</small>
+                              </button>
+                              {isTopicSelected && (
+                                <div className="materials-inline-topic-content">
+                                  <div className="materials-inline-topic-heading">
+                                    <p className="eyebrow">FILES IN THIS TOPIC</p>
+                                    <button
+                                      className="primary-button"
+                                      type="button"
+                                      onClick={() => {
+                                        setIsFormOpen((isOpen) => !isOpen);
+                                        setSelectedFile(null);
+                                        setError('');
+                                        setNotice('');
+                                        if (fileInputRef.current) fileInputRef.current.value = '';
+                                      }}
+                                      disabled={isUploading || deletingMaterialId !== null}
+                                    >
+                                      {isFormOpen ? 'Cancel' : '+ Add material'}
+                                    </button>
+                                  </div>
+                                  {isFormOpen && (
+                                    <form className="subject-form materials-upload-form" onSubmit={handleUpload}>
+                                      <p className="materials-upload-topic">
+                                        Uploading to <strong>
+                                          {selectedSubjectGroup.subject.subjectName} · {topic.topicName}
+                                        </strong>
+                                      </p>
+                                      <label className="subject-form-field">
+                                        <span>File <small>(PDF, DOC, DOCX, or TXT; up to 20 MB)</small></span>
+                                        <input
+                                          ref={fileInputRef}
+                                          required
+                                          type="file"
+                                          accept={FILE_ACCEPT}
+                                          onChange={handleFileChange}
+                                        />
+                                      </label>
+                                      {selectedFile && (
+                                        <p className="subject-file-selection">
+                                          Selected: {selectedFile.name}
+                                        </p>
+                                      )}
+                                      <button className="primary-button" type="submit" disabled={isUploading}>
+                                        {isUploading ? 'Uploading…' : 'Upload file'}
+                                      </button>
+                                    </form>
+                                  )}
+                                  {visibleMaterials.length === 0 ? (
+                                    <p className="subjects-empty">
+                                      No materials in this topic yet. Add a file to get started.
+                                    </p>
+                                  ) : (
+                                    <div className="material-list">
+                                      {visibleMaterials.map((material) => (
+                                        <article className="material-item" key={material.id}>
+                                          <span className="material-file-icon" aria-hidden="true">▤</span>
+                                          <div className="material-info">
+                                            <h3>{material.title}</h3>
+                                            <p>{formatUploadDate(material.uploadedAt)}</p>
+                                          </div>
+                                          <a
+                                            className="material-open-link"
+                                            href={getMaterialHref(material.id, user.id)}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                          >
+                                            Open
+                                          </a>
+                                          <button
+                                            className="material-delete-button"
+                                            type="button"
+                                            disabled={deletingMaterialId !== null}
+                                            onClick={() => handleDeleteMaterial(material)}
+                                          >
+                                            {deletingMaterialId === material.id ? 'Deleting…' : 'Delete'}
+                                          </button>
+                                        </article>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )
+                  )}
+                </div>
               );
             })}
+            {!selectedSubjectGroup && (
+              <p className="subjects-empty">Select a subject to see its topics.</p>
+            )}
           </div>
         )}
       </section>
+
     </>
   );
 }

@@ -17,6 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -262,6 +263,15 @@ class CrudApiIntegrationTest {
         mockMvc.perform(get("/api/materials/" + material.get("id").asLong() + "/file")
                         .param("studentId", String.valueOf(otherStudent.get("id").asLong())))
                 .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/materials/" + material.get("id").asLong())
+                        .param("studentId", String.valueOf(otherStudent.get("id").asLong())))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/materials/" + material.get("id").asLong())
+                        .param("studentId", String.valueOf(student.get("id").asLong())))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/materials/" + material.get("id").asLong()))
+                .andExpect(status().isNotFound());
+        verify(storageService).deleteFile(objectPath);
         mockMvc.perform(multipart("/api/materials/upload")
                         .file(new MockMultipartFile("file", "wrong-topic.pdf", "application/pdf", new byte[]{1}))
                         .param("studentId", String.valueOf(student.get("id").asLong()))

@@ -66,6 +66,15 @@ public class MaterialController extends CrudController<Material> {
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
+    @Override
+    protected void deleteEntity(Material material, Long studentId) {
+        if (studentId == null || !belongsToStudent(material.getTopicId(), studentId)) {
+            throw new ResponseStatusException(NOT_FOUND, "Material not found");
+        }
+        storageService.deleteFile(material.getFilePath());
+        repository.delete(material);
+    }
+
     @GetMapping("/{materialId}/file")
     public ResponseEntity<Void> openFile(
             @PathVariable Long materialId,

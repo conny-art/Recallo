@@ -18,6 +18,13 @@ export function uploadMaterial(studentId, topicId, file) {
   });
 }
 
+export function deleteMaterial(materialId, studentId) {
+  const query = new URLSearchParams({ studentId: String(studentId) });
+  return apiRequest(`/api/materials/${encodeURIComponent(materialId)}?${query}`, {
+    method: 'DELETE',
+  });
+}
+
 export function getMaterialHref(materialId, studentId) {
   const query = new URLSearchParams({ studentId: String(studentId) });
   return `${API_URL}/api/materials/${encodeURIComponent(materialId)}/file?${query}`;

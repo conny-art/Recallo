@@ -2,9 +2,11 @@ package com.csit321.g3.defenders.recallo.service;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -15,6 +17,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -33,16 +36,26 @@ public class SupabaseStorageService {
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of(".pdf", ".doc", ".docx", ".txt");
     private static final int SIGNED_URL_SECONDS = 3600;
 
-    private final RestClient restClient = RestClient.create();
+    private final RestClient restClient;
     private final String supabaseUrl;
     private final String bucket;
     private final String serviceRoleKey;
     private volatile boolean bucketEnsured;
 
+    @Autowired
     public SupabaseStorageService(
             @Value("${supabase.url:}") String supabaseUrl,
             @Value("${supabase.storage.bucket:syllabi}") String bucket,
             @Value("${supabase.service-role-key:}") String serviceRoleKey) {
+        this(supabaseUrl, bucket, serviceRoleKey, RestClient.builder());
+    }
+
+    SupabaseStorageService(
+            String supabaseUrl,
+            String bucket,
+            String serviceRoleKey,
+            RestClient.Builder restClientBuilder) {
+        this.restClient = restClientBuilder.build();
         this.supabaseUrl = supabaseUrl == null ? "" : supabaseUrl.replaceAll("/+$", "");
         this.bucket = bucket;
         this.serviceRoleKey = serviceRoleKey;
@@ -143,8 +156,10 @@ public class SupabaseStorageService {
     public void deleteFile(String objectPath) {
         ensureConfigured();
         try {
-            restClient.delete()
-                    .uri(storageUrl() + "/object/" + bucket + "/" + objectPath)
+            restClient.method(HttpMethod.DELETE)
+                    .uri(storageUrl() + "/object/" + bucket)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("prefixes", List.of(objectPath)))
                     .headers(this::addStorageHeaders)
                     .retrieve()
                     .toBodilessEntity();
