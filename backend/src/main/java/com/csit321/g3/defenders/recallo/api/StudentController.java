@@ -2,7 +2,6 @@ package com.csit321.g3.defenders.recallo.api;
  
 import lombok.Getter;
 import lombok.Setter;
-import org.springframework.beans.BeanUtils;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -21,6 +20,8 @@ import com.csit321.g3.defenders.recallo.model.Student;
 import com.csit321.g3.defenders.recallo.repository.StudentRepository;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
 import java.net.URI;
 import java.util.List;
  
@@ -84,14 +85,32 @@ public class StudentController {
                 .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Incorrect email or password"));
     }
  
+    // Update account: name and email, plus the password when newPassword is given
+    // (changing the password requires the correct current password).
     @PutMapping("/{id}")
-    public Student update(@PathVariable Long id, @Valid @RequestBody Student request) {
+    public Student update(@PathVariable Long id, @Valid @RequestBody UpdateRequest request) {
         Student existing = repository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Student not found"));
-        BeanUtils.copyProperties(request, existing, "id", "passwordHash", "password", "dateCreated");
-        if (request.getPassword() != null && !request.getPassword().trim().isEmpty()) {
-            existing.setPasswordHash(passwordEncoder.encode(request.getPassword()));
+
+        String email = request.getEmail().trim().toLowerCase();
+        if (!email.equalsIgnoreCase(existing.getEmail()) && repository.existsByEmailIgnoreCase(email)) {
+            throw new ResponseStatusException(CONFLICT, "An account with this email already exists");
         }
+
+        String newPassword = request.getNewPassword();
+        if (newPassword != null && !newPassword.isEmpty()) {
+            String currentPassword = request.getCurrentPassword() == null ? "" : request.getCurrentPassword();
+            if (!passwordEncoder.matches(currentPassword, existing.getPasswordHash())) {
+                throw new ResponseStatusException(BAD_REQUEST, "Your current password is incorrect");
+            }
+            if (newPassword.length() < 8) {
+                throw new ResponseStatusException(BAD_REQUEST, "Use a new password with at least 8 characters");
+            }
+            existing.setPasswordHash(passwordEncoder.encode(newPassword));
+        }
+
+        existing.setName(request.getName().trim());
+        existing.setEmail(email);
         return repository.save(existing);
     }
  
@@ -109,5 +128,19 @@ public class StudentController {
     public static class LoginRequest {
         private String email;
         private String password;
+    }
+
+    @Getter
+    @Setter
+    public static class UpdateRequest {
+        @NotBlank(message = "Enter your full name")
+        private String name;
+
+        @NotBlank(message = "Enter your email address")
+        @Email(message = "Enter a valid email address")
+        private String email;
+
+        private String currentPassword;
+        private String newPassword;
     }
 }

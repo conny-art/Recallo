@@ -1495,3 +1495,54 @@ button.answer-option:hover {
     max-width: 75px;
   }
 }
+
+/* ---------- Account page (editable) ---------- */
+.account-cards {
+  display: grid;
+  gap: 14px;
+}
+
+.account-form {
+  display: grid;
+  gap: 12px;
+}
+
+.account-form .subjects-error {
+  margin: 0;
+}
+
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.secondary-button {
+  flex: 0 0 auto;
+  padding: 8px 13px;
+  border: 1px solid var(--dash-line);
+  border-radius: 18px;
+  background: #fffdfb;
+  color: #352a2a;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.secondary-button:hover:not(:disabled) {
+  background: #f4efeb;
+}
+
+.account-actions .primary-button:disabled,
+.secondary-button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.secondary-button:focus-visible,
+.account-card .primary-button:focus-visible {
+  outline: 2px solid #b97f84;
+  outline-offset: 2px;
+}

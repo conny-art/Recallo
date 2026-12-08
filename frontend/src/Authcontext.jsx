@@ -1,12 +1,12 @@
 import { createContext, useContext, useMemo, useState } from 'react';
 import * as authApi from './api/auth';
  
-const SESSION_KEY = 'adaptilearn_session';
+const SESSION_KEY = 'recallo_session';
 const AuthContext = createContext(null);
  
 function loadSession() {
   try {
-    const saved = localStorage.getItem(SESSION_KEY) ?? sessionStorage.getItem(SESSION_KEY);
+    const saved = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY);
     return JSON.parse(saved);
   } catch {
     return null;
@@ -28,7 +28,21 @@ export function AuthProvider({ children }) {
   const login = async (email, password, remember) => save(await authApi.login(email, password), remember);
   const register = async (fullName, email, password) =>
     save(await authApi.register(fullName, email, password));
- 
+
+  // Save account changes on the server, then update the stored user.
+  // Keeps the same storage the user logged in with (Remember me or not).
+  const updateAccount = async (changes) => {
+    const user = await authApi.updateAccount(session.user.id, changes);
+    let remembered = true;
+    try {
+      remembered = localStorage.getItem(SESSION_KEY) !== null;
+    } catch {
+      /* storage unavailable */
+    }
+    save({ ...session, user }, remembered);
+    return user;
+  };
+
   const logout = () => {
     try {
       localStorage.removeItem(SESSION_KEY);
@@ -40,10 +54,11 @@ export function AuthProvider({ children }) {
   };
  
   const value = useMemo(() => ({
-    user: session?.user ?? null,
-    token: session?.token ?? null,
+    user: session?.user || null,
+    token: session?.token || null,
     login,
     register,
+    updateAccount,
     logout,
   }), [session],
 );
